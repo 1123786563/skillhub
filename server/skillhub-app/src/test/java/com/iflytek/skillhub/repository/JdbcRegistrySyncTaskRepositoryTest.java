@@ -265,4 +265,14 @@ class JdbcRegistrySyncTaskRepositoryTest {
         assertThat(jdbc.queryForObject("SELECT last_seen_at FROM registry_skill WHERE id = ?",
                 Timestamp.class, skillId).toInstant()).isAfter(touchedAt.minusSeconds(60));
     }
+
+    @Test
+    void findSourceIdByTaskMapsTaskRowToItsSource() {
+        long sourceId = enabledSource();
+        UUID taskId = pendingTask(sourceId, 1, 50);
+        var repository = new JdbcRegistrySyncTaskRepository(jdbc);
+
+        assertThat(repository.findSourceIdByTask(taskId)).contains(sourceId);
+        assertThat(repository.findSourceIdByTask(UUID.randomUUID())).isEmpty();
+    }
 }

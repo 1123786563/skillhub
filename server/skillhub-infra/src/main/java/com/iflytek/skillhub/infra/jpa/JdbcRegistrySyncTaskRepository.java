@@ -166,6 +166,12 @@ public class JdbcRegistrySyncTaskRepository implements RegistrySyncTaskRepositor
         return count == null ? 0 : count;
     }
 
+    @Override
+    public Optional<Long> findSourceIdByTask(UUID taskId) {
+        return jdbc.query("SELECT source_id FROM registry_sync_task WHERE id = ?",
+                result -> result.next() ? Optional.of(result.getLong(1)) : Optional.empty(), taskId);
+    }
+
     private RegistrySyncTask mapLease(ResultSet result) throws SQLException {
         return new RegistrySyncTask(
                 result.getObject("id", UUID.class),

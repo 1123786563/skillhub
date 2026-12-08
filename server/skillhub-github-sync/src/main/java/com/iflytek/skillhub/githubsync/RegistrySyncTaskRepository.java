@@ -28,4 +28,7 @@ public interface RegistrySyncTaskRepository {
     Optional<Instant> fail(UUID taskId, long leaseGeneration, String reason, Instant retryAt);
 
     int countInProgress(long sourceId);
+
+    /** @return the registry source a task row belongs to, for addressing the skill baseline */
+    Optional<Long> findSourceIdByTask(UUID taskId);
 }
