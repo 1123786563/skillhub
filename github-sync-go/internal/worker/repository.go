@@ -262,7 +262,7 @@ func processRepository(ctx context.Context, control *controlplane.Client,
 			return err
 		}
 		err = deliverPackage(ctx, control, task, admission, commitSHA, path,
-			artifact, limits.AllowedS3Hosts, sourceTag)
+			artifact, limits.AllowedS3Hosts, sourceTag, "")
 		closeErr := artifact.Close()
 		endPlatformDelivery(ctx)
 		if ctx.Err() != nil {
@@ -311,7 +311,7 @@ func skipPersistedPath(path, checkpoint string, acceptedPaths, retryPaths map[st
 func deliverPackage(ctx context.Context, control *controlplane.Client,
 	task *controlplane.ClaimedTask, admission controlplane.PackageAdmission,
 	commitSHA, path string, artifact *repository.Artifact, allowedS3Hosts []string,
-	sourceTag *controlplane.SourceTag) error {
+	sourceTag *controlplane.SourceTag, sourceVersion string) error {
 	authorization, err := control.AuthorizeUpload(ctx, task.TaskID, task.Lease,
 		admission.AdmissionID, commitSHA, path, artifact.Size, artifact.SHA256)
 	if err != nil {
@@ -321,7 +321,7 @@ func deliverPackage(ctx context.Context, control *controlplane.Client,
 		return err
 	}
 	_, err = control.ReportPackage(ctx, task.TaskID, task.Lease, admission.AdmissionID,
-		commitSHA, path, authorization, artifact.Size, artifact.SHA256, sourceTag)
+		commitSHA, path, authorization, artifact.Size, artifact.SHA256, sourceTag, sourceVersion)
 	return err
 }
 

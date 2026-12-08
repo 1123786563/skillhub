@@ -56,9 +56,11 @@ type SourceTag struct {
 	Reason          string `json:"reason,omitempty"`
 }
 
+// sourceVersion is the upstream registry version string for REGISTRY_SYNC
+// ingestions; Java stores it as package provenance. Empty omits the field.
 func (c *Client) ReportPackage(ctx context.Context, taskID string, lease LeaseProof,
 	admissionID, commitSHA, skillPath string, authorization UploadAuthorization,
-	sizeBytes int64, digest string, sourceTag *SourceTag) (string, error) {
+	sizeBytes int64, digest string, sourceTag *SourceTag, sourceVersion string) (string, error) {
 	if taskID == "" || admissionID == "" || authorization.UploadID == "" ||
 		sizeBytes < 1 || len(digest) != 64 {
 		return "", errors.New("invalid package report")
@@ -74,6 +76,9 @@ func (c *Client) ReportPackage(ctx context.Context, taskID string, lease LeasePr
 	}
 	if sourceTag != nil {
 		request["sourceTag"] = sourceTag
+	}
+	if sourceVersion != "" {
+		request["sourceVersion"] = sourceVersion
 	}
 	_, err := c.post(ctx, "/tasks/"+url.PathEscape(taskID)+"/packages/report", request, &response)
 	if err != nil {
