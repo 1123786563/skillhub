@@ -72,6 +72,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -80,6 +81,7 @@ import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.ServerSocket;
+import java.net.URLDecoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -91,6 +93,7 @@ import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -99,6 +102,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -113,12 +118,11 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Opt-in wire and PostgreSQL check using the ZIP produced by the real Go acquisition test. */
+/** Wire and PostgreSQL checks driving the real Go worker against the real Java application. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Testcontainers
-@EnabledIfEnvironmentVariable(named = "SKILLHUB_GITHUB_SYNC_ARCHIVE_FIXTURE", matches = ".+")
 @Import(GithubSyncHttpIngestionInteropTest.RedisFixtureConfig.class)
 @TestPropertySource(properties = {
         "skillhub.github-sync.service-tokens=fixture-service-token-for-http-interop-32-chars",
@@ -128,6 +132,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "skillhub.github-sync.staging-capacity-limit-bytes=1024",
         "skillhub.github-sync.ingestion-validation-interval-ms=3600000",
         "skillhub.github-sync.publication-interval-ms=3600000",
+        "skillhub.github-sync.registry-scheduler-interval-ms=3600000",
         "skillhub.security.outbox.dispatch-interval-ms=3600000"
 })
 class GithubSyncHttpIngestionInteropTest {
@@ -413,6 +418,7 @@ class GithubSyncHttpIngestionInteropTest {
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "SKILLHUB_GITHUB_SYNC_ARCHIVE_FIXTURE", matches = ".+")
     void acceptedPackageContinuesAfterCompleteJavaApplicationRestart() throws Exception {
         jdbc.update("""
                 UPDATE github_sync_admission_policy
@@ -463,6 +469,7 @@ class GithubSyncHttpIngestionInteropTest {
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "SKILLHUB_GITHUB_SYNC_ARCHIVE_FIXTURE", matches = ".+")
     void goLeaseIsReclaimedAfterJavaStopsDuringRepositoryTask() throws Exception {
         jdbc.update("""
                 UPDATE github_sync_admission_policy
@@ -674,6 +681,7 @@ class GithubSyncHttpIngestionInteropTest {
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "SKILLHUB_GITHUB_SYNC_ARCHIVE_FIXTURE", matches = ".+")
     void invalidGoArchiveDoesNotExposeSkillBodyInFailureOutputs() throws Exception {
         String bodyMarker = "SKILL_BODY_" + UUID.randomUUID().toString().replace("-", "");
         Path invalidArchive = archiveWithNestedSkill(bodyMarker);
@@ -758,6 +766,7 @@ class GithubSyncHttpIngestionInteropTest {
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "SKILLHUB_GITHUB_SYNC_ARCHIVE_FIXTURE", matches = ".+")
     void scannerHttpFailureDoesNotExposeSkillBodyInOperatorOutputs() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(scanner != null, "requires the isolated scanner fixture");
         String bodyMarker = "SKILL_BODY_" + UUID.randomUUID().toString().replace("-", "");
@@ -859,6 +868,7 @@ class GithubSyncHttpIngestionInteropTest {
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "SKILLHUB_GITHUB_SYNC_ARCHIVE_FIXTURE", matches = ".+")
     void goArchiveCanTravelThroughHttpReceiptAndPersistedIngestion() throws Exception {
         byte[] archive = Files.readAllBytes(Path.of(System.getenv("SKILLHUB_GITHUB_SYNC_ARCHIVE_FIXTURE")));
         assertThat(archive).isNotEmpty();
@@ -1348,6 +1358,7 @@ class GithubSyncHttpIngestionInteropTest {
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "SKILLHUB_GITHUB_SYNC_ARCHIVE_FIXTURE", matches = ".+")
     void separateGoProcessesResumeAcceptedPackageAfterLeaseExpiry() throws Exception {
         long namespaceId = jdbc.queryForObject("""
                 INSERT INTO namespace (slug, display_name, type)
@@ -1424,6 +1435,7 @@ class GithubSyncHttpIngestionInteropTest {
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "SKILLHUB_GITHUB_SYNC_ARCHIVE_FIXTURE", matches = ".+")
     void repositoryWorkerResumesFailedPathWithoutReacquiringReceivedPackage() throws Exception {
         long namespaceId = jdbc.queryForObject("""
                 SELECT id FROM namespace WHERE slug = 'github' AND type = 'CATALOG'
@@ -1496,6 +1508,7 @@ class GithubSyncHttpIngestionInteropTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "SKILLHUB_GITHUB_SYNC_LIVE_WORKER", matches = "1")
+    @EnabledIfEnvironmentVariable(named = "SKILLHUB_GITHUB_SYNC_ARCHIVE_FIXTURE", matches = ".+")
     void repositoryWorkerAcquiresTwoPublicSkillsThroughJava() throws Exception {
         boolean realTree = "1".equals(System.getenv("SKILLHUB_GITHUB_SYNC_LIVE_WORKER_REAL_TREE"));
         long repositoryId = realTree ? 1103643573L : 987654350L;
@@ -2857,6 +2870,432 @@ class GithubSyncHttpIngestionInteropTest {
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(process.exitValue()).as("Go discovery HTTP client: %s", output).isZero();
         return output;
+    }
+
+    // ------------------------------------------------------------------
+    // Registry upstream (skillhub.cn) sync: the real Go worker claims a
+    // REGISTRY_SYNC batch from this application and scans a local stub of the
+    // public upstream catalog, exercising admission, upload, report, cursor and
+    // completion over the real HTTP protocol.
+    // ------------------------------------------------------------------
+
+    /** Local stub of the public upstream: catalog list, 302 download redirect, package files. */
+    private static final class RegistryUpstreamStub implements AutoCloseable {
+        /** Larger than the package budget the claim advertises (65536 in this suite). */
+        private static final int OVERSIZED_BODY_BYTES = 70_000;
+
+        private final HttpServer server;
+        final Map<String, byte[]> packages = new ConcurrentHashMap<>();
+        final Set<String> paywalled = ConcurrentHashMap.newKeySet();
+        final Set<String> oversized = ConcurrentHashMap.newKeySet();
+        final List<String> downloadRequests = new CopyOnWriteArrayList<>();
+        final List<Integer> listRequests = new CopyOnWriteArrayList<>();
+        volatile String pageBody = "{\"code\":0,\"data\":{\"skills\":[],\"total\":0}}";
+
+        RegistryUpstreamStub() throws IOException {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/api/skills", exchange -> {
+                exchange.getRequestBody().readAllBytes();
+                listRequests.add(Integer.parseInt(queryParameter(
+                        exchange.getRequestURI().getQuery(), "page", "1")));
+                byte[] body = pageBody.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(HttpURLConnection.HTTP_OK, body.length);
+                try (var output = exchange.getResponseBody()) {
+                    output.write(body);
+                }
+            });
+            server.createContext("/api/v1/download", exchange -> {
+                exchange.getRequestBody().readAllBytes();
+                String slug = queryParameter(exchange.getRequestURI().getQuery(), "slug", "");
+                downloadRequests.add(slug);
+                if (paywalled.contains(slug)) {
+                    exchange.sendResponseHeaders(HttpURLConnection.HTTP_PAYMENT_REQUIRED, -1);
+                    return;
+                }
+                exchange.getResponseHeaders().set("Location", baseUrl() + "/packages/" + slug);
+                exchange.sendResponseHeaders(HttpURLConnection.HTTP_MOVED_TEMP, -1);
+            });
+            server.createContext("/packages/", exchange -> {
+                exchange.getRequestBody().readAllBytes();
+                String slug = exchange.getRequestURI().getPath().substring("/packages/".length());
+                byte[] body = oversized.contains(slug) ? new byte[OVERSIZED_BODY_BYTES] : packages.get(slug);
+                if (body == null) {
+                    exchange.sendResponseHeaders(HttpURLConnection.HTTP_NOT_FOUND, -1);
+                    return;
+                }
+                exchange.getResponseHeaders().set("Content-Type", "application/zip");
+                exchange.sendResponseHeaders(HttpURLConnection.HTTP_OK, body.length);
+                try (var output = exchange.getResponseBody()) {
+                    output.write(body);
+                } catch (IOException ignored) {
+                    // The worker aborts an oversized body mid-stream by closing the connection.
+                }
+            });
+        }
+
+        void start() {
+            server.start();
+        }
+
+        String baseUrl() {
+            return "http://127.0.0.1:" + server.getAddress().getPort();
+        }
+
+        String host() {
+            return "127.0.0.1:" + server.getAddress().getPort();
+        }
+
+        @Override
+        public void close() {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void registrySyncEndToEndThroughJava() throws Exception {
+        settleLeftoverRegistryBatches();
+        String namespace = "anthropic";
+        byte[] codeReview = registrySkillPackage("code-review");
+        byte[] docWriter = registrySkillPackage("doc-writer");
+        byte[] pdfTools = registrySkillPackage("pdf-tools");
+        try (RegistryUpstreamStub upstream = new RegistryUpstreamStub()) {
+            upstream.start();
+            upstream.packages.put("code-review", codeReview);
+            upstream.packages.put("doc-writer", docWriter);
+            upstream.packages.put("pdf-tools", pdfTools);
+            upstream.pageBody = registryCatalogPage(namespace, "1.4.0",
+                    "code-review", "doc-writer", "pdf-tools");
+            long sourceId = createEnabledRegistrySource(upstream.baseUrl());
+            UUID taskId = insertRegistryScanBatch(sourceId);
+
+            assertThat(runRegistrySyncWorker(taskId, upstream.host(), false)).contains("PASS");
+            Map<String, Object> batch = jdbc.queryForMap("""
+                    SELECT status, cursor_page FROM registry_sync_task WHERE id = ?
+                    """, taskId);
+            assertThat(batch.get("status")).isEqualTo("ACQUISITION_COMPLETE");
+            assertThat(((Number) batch.get("cursor_page")).intValue()).isEqualTo(1);
+            assertThat(jdbc.queryForObject(
+                    "SELECT last_total FROM registry_source WHERE id = ?", Integer.class, sourceId))
+                    .isEqualTo(3);
+            assertThat(upstream.listRequests).containsExactly(1);
+            assertThat(upstream.downloadRequests)
+                    .containsExactlyInAnyOrder("code-review", "doc-writer", "pdf-tools");
+            assertRegistryIngestion(taskId, sourceId, namespace, "code-review", "1.4.0",
+                    codeReview, upstream.baseUrl());
+            assertRegistryIngestion(taskId, sourceId, namespace, "doc-writer", "1.4.0",
+                    docWriter, upstream.baseUrl());
+            assertRegistryIngestion(taskId, sourceId, namespace, "pdf-tools", "1.4.0",
+                    pdfTools, upstream.baseUrl());
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM registry_skill WHERE source_id = ?
+                    """, Integer.class, sourceId)).isEqualTo(3);
+
+            ingestionTask.validatePending();
+            publicationTask.publishValidated();
+            long catalogNamespaceId = jdbc.queryForObject("""
+                    SELECT id FROM namespace WHERE slug = 'skillhub-cn' AND type = 'CATALOG'
+                    """, Long.class);
+            List<Long> versionIds = new ArrayList<>();
+            for (String slug : List.of("code-review", "doc-writer", "pdf-tools")) {
+                Long versionId = jdbc.queryForObject("""
+                        SELECT published_version_id FROM github_sync_package_ingestion
+                        WHERE task_id = ? AND skill_path = ?
+                        """, Long.class, taskId, slug);
+                assertThat(versionId).isNotNull();
+                versionIds.add(versionId);
+            }
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM review_task
+                    WHERE namespace_id = ? AND origin_type = 'GITHUB_SYNC' AND status = 'PENDING'
+                    """, Integer.class, catalogNamespaceId)).isEqualTo(3);
+            scanTaskOutboxDispatcher.dispatch();
+            for (Long versionId : versionIds) {
+                awaitVersionStatus(versionId, "PENDING_REVIEW");
+            }
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM security_audit
+                    WHERE skill_version_id IN (?, ?, ?) AND is_safe = TRUE
+                    """, Integer.class, versionIds.get(0), versionIds.get(1), versionIds.get(2)))
+                    .isEqualTo(3);
+
+            jdbc.update("""
+                    INSERT INTO user_account (id, display_name)
+                    VALUES ('interop-reviewer', 'Interop Reviewer')
+                    ON CONFLICT (id) DO NOTHING
+                    """);
+            for (String slug : List.of("code-review", "doc-writer", "pdf-tools")) {
+                UUID ingestionId = jdbc.queryForObject("""
+                        SELECT id FROM github_sync_package_ingestion
+                        WHERE task_id = ? AND skill_path = ?
+                        """, UUID.class, taskId, slug);
+                Long reviewId = jdbc.queryForObject("""
+                        SELECT id FROM review_task WHERE github_sync_ingestion_id = ?
+                        """, Long.class, ingestionId);
+                reviewService.approveReview(reviewId, "interop-reviewer",
+                        "Upstream license evidence checked", Map.of(), Set.of("SUPER_ADMIN"));
+                Long versionId = jdbc.queryForObject("""
+                        SELECT published_version_id FROM github_sync_package_ingestion WHERE id = ?
+                        """, Long.class, ingestionId);
+                assertThat(jdbc.queryForObject("SELECT status FROM skill_version WHERE id = ?",
+                        String.class, versionId)).isEqualTo("PUBLISHED");
+                assertThat(jdbc.queryForObject("""
+                        SELECT count(*) FROM skill
+                        WHERE latest_version_id = ? AND namespace_id = ?
+                          AND github_sync_managed = TRUE AND visibility = 'PUBLIC'
+                        """, Integer.class, versionId, catalogNamespaceId)).isEqualTo(1);
+                HttpResponse<String> publicDetail = anonymousSkillDetail("skillhub-cn",
+                        skillSlug(versionId));
+                assertThat(publicDetail.statusCode()).isEqualTo(200);
+                assertThat(objectMapper.readTree(publicDetail.body()).path("data")
+                        .path("publishedVersion").path("status").asText()).isEqualTo("PUBLISHED");
+            }
+
+            // Second full round over identical content: the delivered ingestion
+            // is the skip evidence (R8), so the worker re-checks but never downloads.
+            upstream.listRequests.clear();
+            upstream.downloadRequests.clear();
+            UUID repeatTaskId = insertRegistryScanBatch(sourceId);
+            assertThat(runRegistrySyncWorker(repeatTaskId, upstream.host(), false)).contains("PASS");
+            assertThat(upstream.listRequests).containsExactly(1);
+            assertThat(upstream.downloadRequests).isEmpty();
+            assertThat(jdbc.queryForObject("SELECT status FROM registry_sync_task WHERE id = ?",
+                    String.class, repeatTaskId)).isEqualTo("ACQUISITION_COMPLETE");
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM github_sync_package_ingestion WHERE task_id = ?
+                    """, Integer.class, repeatTaskId)).isZero();
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM github_sync_package_ingestion WHERE repository_id = ?
+                    """, Integer.class, sourceId)).isEqualTo(3);
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM review_task WHERE namespace_id = ?
+                    """, Integer.class, catalogNamespaceId)).isEqualTo(3);
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM skill_version WHERE skill_id IN
+                        (SELECT skill_id FROM skill_version WHERE id IN (?, ?, ?))
+                    """, Integer.class, versionIds.get(0), versionIds.get(1), versionIds.get(2)))
+                    .isEqualTo(3);
+        }
+    }
+
+    @Test
+    void registrySyncPaywalledSkillDefersBatchWhileOthersDeliver() throws Exception {
+        settleLeftoverRegistryBatches();
+        String namespace = "anthropic";
+        try (RegistryUpstreamStub upstream = new RegistryUpstreamStub()) {
+            upstream.start();
+            upstream.packages.put("free-skill-a", registrySkillPackage("free-skill-a"));
+            upstream.packages.put("free-skill-b", registrySkillPackage("free-skill-b"));
+            upstream.paywalled.add("paid-skill");
+            upstream.pageBody = registryCatalogPage(namespace, "2.0.0",
+                    "paid-skill", "free-skill-a", "free-skill-b");
+            long sourceId = createEnabledRegistrySource(upstream.baseUrl());
+            UUID taskId = insertRegistryScanBatch(sourceId);
+
+            assertThat(runRegistrySyncWorker(taskId, upstream.host(), false)).contains("PASS");
+            assertThat(upstream.downloadRequests)
+                    .containsExactlyInAnyOrder("paid-skill", "free-skill-a", "free-skill-b");
+            Map<String, Object> batch = jdbc.queryForMap("""
+                    SELECT status, retry_at, failure_reason FROM registry_sync_task WHERE id = ?
+                    """, taskId);
+            assertThat(batch.get("status")).isEqualTo("RETRY_WAIT");
+            assertThat(((Timestamp) batch.get("retry_at")).toInstant()).isAfter(Instant.now());
+            // Per-skill deferral reasons stay in the worker (Task 9 design); Java sees the retry schedule.
+            assertThat(batch.get("failure_reason")).isNull();
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM github_sync_package_ingestion WHERE task_id = ?
+                    """, Integer.class, taskId)).isEqualTo(2);
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM github_sync_package_ingestion
+                    WHERE task_id = ? AND skill_path = 'paid-skill'
+                    """, Integer.class, taskId)).isZero();
+            // The paywalled baseline is still recorded, and without a delivered
+            // ingestion the next round must retry it (R8).
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM registry_skill WHERE source_id = ?
+                    """, Integer.class, sourceId)).isEqualTo(3);
+        }
+    }
+
+    @Test
+    void registrySyncOversizedPackageDefersBatchWhileOthersDeliver() throws Exception {
+        settleLeftoverRegistryBatches();
+        String namespace = "anthropic";
+        try (RegistryUpstreamStub upstream = new RegistryUpstreamStub()) {
+            upstream.start();
+            upstream.packages.put("small-skill", registrySkillPackage("small-skill"));
+            upstream.oversized.add("big-skill");
+            upstream.pageBody = registryCatalogPage(namespace, "3.0.0", "big-skill", "small-skill");
+            long sourceId = createEnabledRegistrySource(upstream.baseUrl());
+            UUID taskId = insertRegistryScanBatch(sourceId);
+
+            assertThat(runRegistrySyncWorker(taskId, upstream.host(), false)).contains("PASS");
+            assertThat(upstream.downloadRequests).containsExactlyInAnyOrder("big-skill", "small-skill");
+            Map<String, Object> batch = jdbc.queryForMap("""
+                    SELECT status, retry_at FROM registry_sync_task WHERE id = ?
+                    """, taskId);
+            assertThat(batch.get("status")).isEqualTo("RETRY_WAIT");
+            assertThat(((Timestamp) batch.get("retry_at")).toInstant()).isAfter(Instant.now());
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM github_sync_package_ingestion WHERE task_id = ?
+                      AND skill_path = 'small-skill' AND status = 'RECEIVED'
+                    """, Integer.class, taskId)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM github_sync_package_ingestion
+                    WHERE task_id = ? AND skill_path = 'big-skill'
+                    """, Integer.class, taskId)).isZero();
+        }
+    }
+
+    @Test
+    void registrySyncClaimRequiresRegistrySyncCapability() throws Exception {
+        settleLeftoverRegistryBatches();
+        String namespace = "anthropic";
+        try (RegistryUpstreamStub upstream = new RegistryUpstreamStub()) {
+            upstream.start();
+            upstream.packages.put("code-review", registrySkillPackage("code-review"));
+            upstream.pageBody = registryCatalogPage(namespace, "1.4.0", "code-review");
+            long sourceId = createEnabledRegistrySource(upstream.baseUrl());
+            UUID taskId = insertRegistryScanBatch(sourceId);
+
+            String output = runRegistrySyncWorker(taskId, upstream.host(), true);
+            assertThat(output).contains("NO_CAPABILITY_CLAIM_EMPTY", "PASS");
+            // The capability-less claim leased nothing; the capable claim ran the
+            // same batch to completion.
+            assertThat(jdbc.queryForObject("SELECT status FROM registry_sync_task WHERE id = ?",
+                    String.class, taskId)).isEqualTo("ACQUISITION_COMPLETE");
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM github_sync_package_ingestion WHERE task_id = ?
+                    """, Integer.class, taskId)).isEqualTo(1);
+        }
+    }
+
+    private void assertRegistryIngestion(UUID taskId, long sourceId, String namespace,
+            String slug, String version, byte[] archive, String upstreamBaseUrl) {
+        String digest = sha256Hex(archive);
+        Map<String, Object> row = jdbc.queryForMap("""
+                SELECT repository_id, commit_sha, registry_namespace, registry_slug,
+                       registry_version, upstream_download_url, status, sha256, size_bytes
+                FROM github_sync_package_ingestion WHERE task_id = ? AND skill_path = ?
+                """, taskId, slug);
+        assertThat(((Number) row.get("repository_id")).longValue()).isEqualTo(sourceId);
+        assertThat(row.get("commit_sha")).isEqualTo(digest.substring(0, 40));
+        assertThat(row.get("registry_namespace")).isEqualTo(namespace);
+        assertThat(row.get("registry_slug")).isEqualTo(slug);
+        assertThat(row.get("registry_version")).isEqualTo(version);
+        assertThat(row.get("upstream_download_url")).isEqualTo(upstreamBaseUrl
+                + "/api/v1/download?slug=" + slug + "&namespace=" + namespace);
+        assertThat(row.get("status")).isEqualTo("RECEIVED");
+        assertThat(row.get("sha256")).isEqualTo(digest);
+        assertThat(((Number) row.get("size_bytes")).longValue()).isEqualTo(archive.length);
+    }
+
+    /** Earlier scenario methods leave RETRY_WAIT batches; they must never be claimed here. */
+    private void settleLeftoverRegistryBatches() {
+        jdbc.update("""
+                UPDATE registry_sync_task SET status = 'ACQUISITION_COMPLETE'
+                WHERE status IN ('PENDING', 'RETRY_WAIT', 'LEASED')
+                """);
+    }
+
+    private long createEnabledRegistrySource(String baseUrl) {
+        return jdbc.queryForObject("""
+                INSERT INTO registry_source (base_url, status, scan_interval_minutes, batch_pages)
+                VALUES (?, 'ENABLED', 1440, 50) RETURNING id
+                """, Long.class, baseUrl);
+    }
+
+    private UUID insertRegistryScanBatch(long sourceId) {
+        UUID taskId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO registry_sync_task (id, source_id, page_from, page_to, page_size, status)
+                VALUES (?, ?, 1, 1, 100, 'PENDING')
+                """, taskId, sourceId);
+        return taskId;
+    }
+
+    private String registryCatalogPage(String namespace, String version, String... slugs) {
+        String records = Arrays.stream(slugs)
+                .map(slug -> ("{\"namespace\":{\"canonicalName\":\"" + namespace + "\"},\"slug\":\""
+                        + slug + "\",\"name\":\"" + slug + "\",\"description\":\"Upstream skill "
+                        + slug + "\",\"description_zh\":\"上游技能\",\"category\":\"productivity\","
+                        + "\"tags\":[\"interop\",\"registry\"],\"version\":\"" + version + "\"}"))
+                .collect(Collectors.joining(","));
+        return "{\"code\":0,\"data\":{\"skills\":[" + records + "],\"total\":" + slugs.length + "}}";
+    }
+
+    private byte[] registrySkillPackage(String slug) throws IOException {
+        try (var output = new ByteArrayOutputStream();
+                var zip = new ZipOutputStream(output, StandardCharsets.UTF_8)) {
+            zip.putNextEntry(new ZipEntry("SKILL.md"));
+            zip.write(("---\nname: " + slug + "\ndescription: Upstream skill " + slug
+                    + "\nversion: 1.0.0\n---\nRegistry interop package body.\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("LICENSE.txt"));
+            zip.write("Upstream license evidence for the registry interop fixture\n"
+                    .getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.finish();
+            return output.toByteArray();
+        }
+    }
+
+    private String runRegistrySyncWorker(UUID taskId, String upstreamHost,
+            boolean withoutRegistryCapability) throws Exception {
+        Path tempRoot = Files.createTempDirectory("skillhub-registry-interop-");
+        ProcessBuilder builder = new ProcessBuilder("go", "test", "./internal/worker",
+                "-run", "^TestInteropProcessRegistrySync$", "-count=1", "-v");
+        builder.directory(findGoModule().toFile()).redirectErrorStream(true);
+        Map<String, String> environment = builder.environment();
+        environment.put("SKILLHUB_INTEROP_REGISTRY", "1");
+        environment.put("SKILLHUB_INTEROP_JAVA_URL", baseUrl() + "/internal/github-sync/v1");
+        environment.put("SKILLHUB_INTEROP_SERVICE_TOKEN", SERVICE_TOKEN);
+        environment.put("SKILLHUB_INTEROP_TASK_ID", taskId.toString());
+        environment.put("SKILLHUB_INTEROP_REGISTRY_ALLOWED_HOSTS", upstreamHost);
+        environment.put("SKILLHUB_INTEROP_REGISTRY_DOWNLOAD_ALLOWED_HOSTS", upstreamHost);
+        environment.put("SKILLHUB_INTEROP_REGISTRY_TEMP_ROOT", tempRoot.toString());
+        if (withoutRegistryCapability) {
+            environment.put("SKILLHUB_INTEROP_REGISTRY_NO_CAPABILITY", "1");
+        }
+        try {
+            Process process = builder.start();
+            if (!process.waitFor(180, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw new IllegalStateException("Go registry sync worker timed out");
+            }
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(process.exitValue()).as("Go registry sync worker: %s", output).isZero();
+            assertThat(output).contains("PASS");
+            try (var remaining = Files.list(tempRoot)) {
+                assertThat(remaining.toList()).isEmpty();
+            }
+            return output;
+        } finally {
+            FileSystemUtils.deleteRecursively(tempRoot);
+        }
+    }
+
+    private static String queryParameter(String query, String name, String fallback) {
+        if (query == null) {
+            return fallback;
+        }
+        for (String pair : query.split("&")) {
+            int separator = pair.indexOf('=');
+            if (separator > 0 && name.equals(pair.substring(0, separator))) {
+                return URLDecoder.decode(pair.substring(separator + 1), StandardCharsets.UTF_8);
+            }
+        }
+        return fallback;
+    }
+
+    private static String sha256Hex(byte[] body) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(body));
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
     }
 
     private void assertSingleReceivedPackage(UUID taskId, String ingestionId) {

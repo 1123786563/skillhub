@@ -67,8 +67,12 @@ public class JdbcGithubSyncIngestionRepository implements GithubSyncIngestionRep
                 result.getObject("id", UUID.class), validationToken,
                 result.getString("object_key"), result.getLong("size_bytes"),
                 result.getString("sha256"), result.getString("skill_path"),
-                jdbc.queryForObject("SELECT source_id FROM github_sync_task WHERE id = ?",
-                        Long.class, result.getObject("task_id", UUID.class)),
+                // Registry batches have no github_sync_task row; a null source means
+                // no ignore patterns apply (the null check in validateOne).
+                jdbc.query("SELECT source_id FROM github_sync_task WHERE id = ?",
+                        sourceResult -> sourceResult.next()
+                                ? sourceResult.getLong("source_id") : null,
+                        result.getObject("task_id", UUID.class)),
                 result.getInt("validation_attempts"))) : Optional.empty());
     }
 

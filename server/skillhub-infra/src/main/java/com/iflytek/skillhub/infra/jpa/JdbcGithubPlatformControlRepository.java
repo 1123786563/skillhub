@@ -35,6 +35,7 @@ public class JdbcGithubPlatformControlRepository implements GithubPlatformContro
                 FROM github_platform_collection_control c
                 LEFT JOIN github_sync_task t ON t.namespace_id=c.namespace_id
                   AND t.platform_pause_version=c.version AND t.platform_stop_ack_at IS NULL
+                WHERE c.namespace_id = (SELECT id FROM namespace WHERE slug = 'github' AND type = 'CATALOG')
                 GROUP BY c.namespace_id
                 """, (r, n) -> new State(r.getLong("namespace_id"), r.getLong("version"), r.getBoolean("paused"),
                 !r.getBoolean("paused") ? "RUNNING" : r.getLong("pending") == 0 ? "PAUSED" : "PAUSING",
@@ -44,7 +45,7 @@ public class JdbcGithubPlatformControlRepository implements GithubPlatformContro
 
     @Override
     public State update(long expectedVersion, boolean paused, String actor) {
-        var current = lock(false);
+        var current = lock(false, catalogNamespaceId("github"));
         if (current.version() != expectedVersion) {
             // A retry of the transition just acknowledged by this client is harmless.
             require(current.version() == expectedVersion + 1 && current.desiredPaused() == paused, "CONTROL_CHANGED");
@@ -67,7 +68,15 @@ public class JdbcGithubPlatformControlRepository implements GithubPlatformContro
 
     @Override
     public Control control(UUID taskId, long generation, String token) {
-        var state = lock(true);
+        // REGISTRY_SYNC leases live in registry_sync_task and scope to the skillhub-cn
+        // catalog control row their claim already advertised.
+        Boolean registryLease = registryLeaseValid(taskId, generation, token);
+        if (registryLease != null) {
+            require(registryLease, "LEASE_STALE");
+            var registryState = lock(true, catalogNamespaceId("skillhub-cn"));
+            return new Control(registryState.desiredPaused() ? "PAUSE" : "CONTINUE", registryState.version());
+        }
+        var state = lock(true, taskNamespace(taskId));
         var task = task(taskId);
         require(task.namespace() == state.namespaceId(), "PLATFORM_SCOPE_MISMATCH");
         verifyProof(task, generation, hash(token));
@@ -81,7 +90,7 @@ public class JdbcGithubPlatformControlRepository implements GithubPlatformContro
     @Override
     public void pause(UUID taskId, long generation, String token, long observedVersion,
                       String kind, String checkpoint, GithubOfficialLifecycleRepository.RepositoryProgress progress) {
-        var state = lock(true);
+        var state = lock(true, taskNamespace(taskId));
         require(state.desiredPaused() && state.version() == observedVersion, "CONTROL_CHANGED");
         // Match the admission -> task lock order when validating received repository paths.
         jdbc.queryForObject("SELECT id FROM github_sync_admission_policy WHERE id FOR UPDATE", Boolean.class);
@@ -135,11 +144,36 @@ public class JdbcGithubPlatformControlRepository implements GithubPlatformContro
         }
     }
 
-    private State lock(boolean shared) {
+    private State lock(boolean shared, long namespaceId) {
         return jdbc.queryForObject(
-                "SELECT * FROM github_platform_collection_control FOR " + (shared ? "SHARE" : "UPDATE"),
+                "SELECT * FROM github_platform_collection_control WHERE namespace_id=? FOR "
+                        + (shared ? "SHARE" : "UPDATE"),
                 (result, row) -> new State(result.getLong("namespace_id"), result.getLong("version"),
-                        result.getBoolean("paused"), null, 0, 0, result.getTimestamp("updated_at").toInstant()));
+                        result.getBoolean("paused"), null, 0, 0, result.getTimestamp("updated_at").toInstant()),
+                namespaceId);
+    }
+
+    private long catalogNamespaceId(String slug) {
+        return jdbc.queryForObject("SELECT id FROM namespace WHERE slug = ? AND type = 'CATALOG'",
+                Long.class, slug);
+    }
+
+    /** @return null when the id is not a registry batch; false when its lease no longer matches. */
+    private Boolean registryLeaseValid(UUID taskId, long generation, String token) {
+        return jdbc.query("""
+                SELECT (status = 'LEASED' AND lease_generation = ? AND lease_token_hash = ?
+                        AND lease_expires_at > clock_timestamp()) AS valid
+                FROM registry_sync_task WHERE id = ?
+                """, result -> result.next() ? result.getBoolean("valid") : null,
+                generation, hash(token), taskId);
+    }
+
+    /** Read without locking; the locked re-read below still enforces the namespace match. */
+    private long taskNamespace(UUID id) {
+        Long namespace = jdbc.query("SELECT namespace_id FROM github_sync_task WHERE id = ?",
+                result -> result.next() ? result.getLong(1) : null, id);
+        require(namespace != null, "LEASE_STALE");
+        return namespace;
     }
 
     private record Task(long namespace, String kind, String mode, String status, long generation, String token,
