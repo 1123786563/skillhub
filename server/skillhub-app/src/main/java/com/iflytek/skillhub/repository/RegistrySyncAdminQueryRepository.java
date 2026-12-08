@@ -16,22 +16,38 @@ public class RegistrySyncAdminQueryRepository {
         this.jdbc = jdbc;
     }
 
+    /**
+     * Per-source scan progress. Page coverage and the completed count describe the latest
+     * round only: the scheduler always starts a round with a page_from = 1 batch and never
+     * interleaves rounds, so that batch's creation time is the round boundary. in_progress
+     * counts open batches of any round, so a stale unfinished window is never hidden.
+     */
     @Transactional(readOnly = true)
     public List<RegistryScanProgressResponse> scanProgress() {
         return jdbc.query("""
                 SELECT source.id, source.base_url, source.status,
                        COALESCE(coverage.total_pages, 0) AS total_pages,
-                       COALESCE(coverage.in_progress, 0) AS in_progress,
+                       COALESCE(open_batches.open, 0) AS in_progress,
                        COALESCE(coverage.completed, 0) AS completed
                 FROM registry_source source
                 LEFT JOIN (
-                    SELECT source_id,
-                           MAX(page_to) AS total_pages,
-                           COUNT(*) FILTER (WHERE status IN ('PENDING', 'LEASED', 'RETRY_WAIT')) AS in_progress,
-                           COUNT(*) FILTER (WHERE status = 'ACQUISITION_COMPLETE') AS completed
-                    FROM registry_sync_task
-                    GROUP BY source_id
+                    SELECT task.source_id,
+                           MAX(task.page_to) AS total_pages,
+                           COUNT(*) FILTER (WHERE task.status = 'ACQUISITION_COMPLETE') AS completed
+                    FROM registry_sync_task task
+                    JOIN (
+                        SELECT source_id, MAX(created_at) AS round_started_at
+                        FROM registry_sync_task WHERE page_from = 1 GROUP BY source_id
+                    ) latest ON latest.source_id = task.source_id
+                            AND task.created_at >= latest.round_started_at
+                    GROUP BY task.source_id
                 ) coverage ON coverage.source_id = source.id
+                LEFT JOIN (
+                    SELECT source_id, COUNT(*) AS open
+                    FROM registry_sync_task
+                    WHERE status IN ('PENDING', 'LEASED', 'RETRY_WAIT')
+                    GROUP BY source_id
+                ) open_batches ON open_batches.source_id = source.id
                 ORDER BY source.id
                 """, (result, row) -> new RegistryScanProgressResponse(
                 result.getLong("id"),

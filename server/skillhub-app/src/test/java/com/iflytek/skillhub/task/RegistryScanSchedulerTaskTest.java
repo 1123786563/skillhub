@@ -40,7 +40,7 @@ class RegistryScanSchedulerTaskTest {
     @Test
     void firstRoundSendsASinglePageProbe() {
         sources.add(source(1, "ENABLED", 0));
-        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0, null);
+        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(null);
 
         scheduler.scheduleScanRounds();
 
@@ -50,8 +50,7 @@ class RegistryScanSchedulerTaskTest {
     @Test
     void smallCatalogFitsOneClampedBatch() {
         sources.add(source(1, "ENABLED", 300));
-        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0,
-                Instant.now().minus(Duration.ofMinutes(2000)));
+        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(Instant.now().minus(Duration.ofMinutes(2000)));
 
         scheduler.scheduleScanRounds();
 
@@ -62,8 +61,7 @@ class RegistryScanSchedulerTaskTest {
     @Test
     void fullCatalogSplitsIntoFiftyPageBatches() {
         sources.add(source(1, "ENABLED", 257566));
-        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0,
-                Instant.now().minus(Duration.ofMinutes(2000)));
+        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(Instant.now().minus(Duration.ofMinutes(2000)));
 
         scheduler.scheduleScanRounds();
 
@@ -75,8 +73,7 @@ class RegistryScanSchedulerTaskTest {
     @Test
     void inFlightRoundBlocksNewBatches() {
         sources.add(source(1, "ENABLED", 257566));
-        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0,
-                Instant.now().minus(Duration.ofMinutes(2000)));
+        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(Instant.now().minus(Duration.ofMinutes(2000)));
         tasks.inProgress = 1;
 
         scheduler.scheduleScanRounds();
@@ -87,8 +84,7 @@ class RegistryScanSchedulerTaskTest {
     @Test
     void auditBackpressureBlocksNewBatches() {
         sources.add(source(1, "ENABLED", 257566));
-        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0,
-                Instant.now().minus(Duration.ofMinutes(2000)));
+        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(Instant.now().minus(Duration.ofMinutes(2000)));
         capacityGate.allow = false;
 
         scheduler.scheduleScanRounds();
@@ -99,7 +95,7 @@ class RegistryScanSchedulerTaskTest {
     @Test
     void scanIntervalNotElapsedBlocksNewRound() {
         sources.add(source(1, "ENABLED", 257566));
-        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0, Instant.now());
+        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(Instant.now());
 
         scheduler.scheduleScanRounds();
 
@@ -149,7 +145,7 @@ class RegistryScanSchedulerTaskTest {
     private static final class FakeTaskRepository implements RegistrySyncTaskRepository {
         private final List<Batch> inserted = new ArrayList<>();
         private int inProgress;
-        private RoundSnapshot snapshot = new RoundSnapshot(0, null);
+        private RoundSnapshot snapshot = new RoundSnapshot(null);
 
         @Override
         public Optional<RegistrySyncTask> claim(GithubSyncTaskKind kind, String workerId,

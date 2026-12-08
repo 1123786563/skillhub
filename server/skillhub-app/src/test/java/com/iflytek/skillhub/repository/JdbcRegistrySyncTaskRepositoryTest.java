@@ -54,9 +54,12 @@ class JdbcRegistrySyncTaskRepositoryTest {
             {"registry-sync/v1", "platform-pause/v1"};
 
     private long enabledSource() {
+        // V150 seeds the skillhub.cn row PAUSED; tests enable that same row instead of
+        // colliding with its unique base_url.
         return jdbc.queryForObject("""
                 INSERT INTO registry_source (base_url, status)
-                VALUES ('https://api.skillhub.cn', 'ENABLED') RETURNING id
+                VALUES ('https://api.skillhub.cn', 'ENABLED')
+                ON CONFLICT (base_url) DO UPDATE SET status = 'ENABLED' RETURNING id
                 """, Long.class);
     }
 
@@ -295,7 +298,6 @@ class JdbcRegistrySyncTaskRepositoryTest {
                         """, String.class, sourceId))
                 .containsExactly("251-300-100-PENDING");
         var snapshot = repository.lastRoundSnapshot(sourceId);
-        assertThat(snapshot.totalPages()).isEqualTo(300);
         assertThat(snapshot.startedAt()).isAfter(Instant.now().minusSeconds(60));
 
         var sourceRepository = new JdbcRegistrySourceRepository(jdbc);
@@ -307,7 +309,6 @@ class JdbcRegistrySyncTaskRepositoryTest {
                 INSERT INTO registry_source (base_url, status)
                 VALUES ('https://registry-empty.example', 'ENABLED') RETURNING id
                 """, Long.class);
-        assertThat(repository.lastRoundSnapshot(emptySource).totalPages()).isZero();
         assertThat(repository.lastRoundSnapshot(emptySource).startedAt()).isNull();
     }
 }

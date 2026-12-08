@@ -211,11 +211,9 @@ public class JdbcRegistrySyncTaskRepository implements RegistrySyncTaskRepositor
     @Override
     public RoundSnapshot lastRoundSnapshot(long sourceId) {
         return jdbc.queryForObject("""
-                SELECT COALESCE(MAX(page_to), 0) AS total_pages, MAX(created_at) AS started_at
-                FROM registry_sync_task WHERE source_id = ?
-                """, (result, row) -> new RoundSnapshot(result.getInt("total_pages"),
-                result.getTimestamp("started_at") == null
-                        ? null : result.getTimestamp("started_at").toInstant()), sourceId);
+                SELECT MAX(created_at) AS started_at FROM registry_sync_task WHERE source_id = ?
+                """, (result, row) -> new RoundSnapshot(result.getTimestamp("started_at") == null
+                ? null : result.getTimestamp("started_at").toInstant()), sourceId);
     }
 
     @Override

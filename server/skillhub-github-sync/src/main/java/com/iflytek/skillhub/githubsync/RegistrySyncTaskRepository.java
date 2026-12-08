@@ -40,10 +40,10 @@ public interface RegistrySyncTaskRepository {
     /** Inserts one PENDING page-range batch of a scan round. */
     void insertBatch(long sourceId, int pageFrom, int pageTo, int pageSize);
 
-    /** @return the previous round's page coverage and start time; zero/null when none exists */
+    /** @return the previous round's start time; null when none exists */
     RoundSnapshot lastRoundSnapshot(long sourceId);
 
-    record RoundSnapshot(int totalPages, Instant startedAt) {}
+    record RoundSnapshot(Instant startedAt) {}
 
     /** @return the registry source a task row belongs to, for addressing the skill baseline */
     Optional<Long> findSourceIdByTask(UUID taskId);
