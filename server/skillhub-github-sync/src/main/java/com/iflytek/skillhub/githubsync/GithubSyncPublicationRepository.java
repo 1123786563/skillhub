@@ -14,10 +14,16 @@ public interface GithubSyncPublicationRepository {
     /** Reads the current path target after the publication transaction has acquired its path lock. */
     CurrentTarget currentTarget(ClaimedPublication claim);
 
+    /** Reads the registry-coordinate target the same way, without any GitHub source binding. */
+    CurrentTarget registryTarget(ClaimedPublication claim);
+
     boolean superseded(ClaimedPublication claim, Instant now);
 
     /** Returns false if a newer worker owns the lease; callers must roll back their transaction. */
     boolean readyForReview(ClaimedPublication claim, Long skillId, Long versionId, Instant now);
+
+    /** Registry-coordinate settlement: settles the review target without a GitHub source binding. */
+    boolean registryReadyForReview(ClaimedPublication claim, Long skillId, Long versionId, Instant now);
 
     /** Records actual newly created entities only, in the successful publication transaction. */
     void recordOutcome(ClaimedPublication claim, Long skillId, Long versionId,
@@ -58,11 +64,12 @@ public interface GithubSyncPublicationRepository {
                               long repositoryId, Long sourceId, String skillPath,
                               String sourceStatus, String visibility, String objectKey, long sizeBytes,
                               String archiveSha256, String contentSha256,
-                              Long expectedSkillId, int attempt) {
+                              Long expectedSkillId, int attempt,
+                              String registryNamespace, String registrySlug) {
         public ClaimedPublication withExpectedSkillId(Long skillId) {
             return new ClaimedPublication(id, token, namespaceId, namespaceSlug, repositoryId,
                     sourceId, skillPath, sourceStatus, visibility, objectKey, sizeBytes,
-                    archiveSha256, contentSha256, skillId, attempt);
+                    archiveSha256, contentSha256, skillId, attempt, registryNamespace, registrySlug);
         }
     }
 }

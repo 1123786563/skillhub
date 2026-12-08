@@ -23,7 +23,7 @@ class GithubSyncUploadControllerSourceTagTest {
     @Test
     void anySourceTagShapeIsAcceptedWithThePackage() throws Exception {
         GithubSyncUploadAppService service = mock(GithubSyncUploadAppService.class);
-        when(service.report(any(), anyLong(), any(), any(), any(), any(), any(), anyLong(), any(), any()))
+        when(service.report(any(), anyLong(), any(), any(), any(), any(), any(), anyLong(), any(), any(), any()))
                 .thenReturn(new GithubPackageReportResult(GithubPackageReportResult.Status.RECEIVED,
                         UUID.randomUUID(), null));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new GithubSyncUploadController(service))

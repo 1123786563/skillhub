@@ -6,6 +6,7 @@ import com.iflytek.skillhub.config.SkillPublishProperties;
 import com.iflytek.skillhub.githubsync.GithubSyncUploadRepository;
 import com.iflytek.skillhub.githubsync.GithubPackageReportResult;
 import com.iflytek.skillhub.githubsync.GithubSourceTag;
+import com.iflytek.skillhub.githubsync.RegistryPackageProvenance;
 import com.iflytek.skillhub.storage.ObjectStorageService;
 import com.iflytek.skillhub.storage.PresignedUpload;
 import com.iflytek.skillhub.storage.StorageAccessException;
@@ -37,11 +38,20 @@ public class GithubSyncUploadAppService {
     private final ObjectStorageService storage;
     private final StorageProperties storageProperties;
     private final SkillPublishProperties publishProperties;
+    private final RegistrySyncLeaseAppService registrySync;
     private final Duration ticketTtl;
     private final SecureRandom random = new SecureRandom();
 
     public GithubSyncUploadAppService(GithubSyncUploadRepository uploads, ObjectStorageService storage,
             StorageProperties storageProperties, SkillPublishProperties publishProperties,
+            @Value("${skillhub.github-sync.upload-ticket-ttl:PT5M}") Duration ticketTtl) {
+        this(uploads, storage, storageProperties, publishProperties, null, ticketTtl);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public GithubSyncUploadAppService(GithubSyncUploadRepository uploads, ObjectStorageService storage,
+            StorageProperties storageProperties, SkillPublishProperties publishProperties,
+            RegistrySyncLeaseAppService registrySync,
             @Value("${skillhub.github-sync.upload-ticket-ttl:PT5M}") Duration ticketTtl) {
         if (ticketTtl.isNegative() || ticketTtl.isZero() || ticketTtl.compareTo(Duration.ofHours(1)) > 0) {
             throw new IllegalArgumentException("GitHub sync upload ticket TTL must be positive and at most one hour");
@@ -50,6 +60,7 @@ public class GithubSyncUploadAppService {
         this.storage = storage;
         this.storageProperties = storageProperties;
         this.publishProperties = publishProperties;
+        this.registrySync = registrySync;
         this.ticketTtl = ticketTtl;
     }
 
@@ -153,11 +164,12 @@ public class GithubSyncUploadAppService {
 
     public GithubPackageReportResult report(UUID taskId, long generation, String leaseToken,
             UUID admissionId, String commitSha, String skillPath, UUID uploadId,
-            long sizeBytes, String sha256, JsonNode sourceTag) {
+            long sizeBytes, String sha256, JsonNode sourceTag, String sourceVersion) {
         if (taskId == null || admissionId == null || uploadId == null || generation < 1
                 || !isHex(leaseToken, 64) || !isHex(commitSha, 40)
                 || skillPath == null || skillPath.isBlank() || skillPath.length() > 1024
-                || !isHex(sha256, 64) || sizeBytes <= 0) {
+                || !isHex(sha256, 64) || sizeBytes <= 0
+                || sourceVersion != null && (sourceVersion.isBlank() || sourceVersion.length() > 64)) {
             throw new IllegalArgumentException("Invalid GitHub sync package report");
         }
         String tokenHash = sha256(leaseToken);
@@ -171,7 +183,7 @@ public class GithubSyncUploadAppService {
             throw new IllegalStateException("Skill package size policy must be positive");
         }
         if (sizeBytes > maxBytes) {
-            discardOversizedUpload(uploadId, checked.objectKey());
+            discardStagedUpload(uploadId, checked.objectKey());
             return GithubPackageReportResult.rejected(GithubPackageReportResult.Status.TOO_LARGE);
         }
         if (!safeStorageCall(uploadId, "exists", () -> storage.exists(checked.objectKey()))) {
@@ -180,16 +192,29 @@ public class GithubSyncUploadAppService {
         long actualSize = safeStorageCall(uploadId, "getMetadata",
                 () -> storage.getMetadata(checked.objectKey())).size();
         if (actualSize > maxBytes) {
-            discardOversizedUpload(uploadId, checked.objectKey());
+            discardStagedUpload(uploadId, checked.objectKey());
             return GithubPackageReportResult.rejected(GithubPackageReportResult.Status.TOO_LARGE);
         }
         if (actualSize != sizeBytes) {
             return GithubPackageReportResult.rejected(GithubPackageReportResult.Status.OBJECT_MISMATCH);
         }
-        // Source tag provenance is optional and never rejects a package.
+        // Source tag provenance is optional and never rejects a package. Registry provenance is
+        // derived server-side from the task's registry source; GitHub tasks report none. An
+        // unresolvable registry baseline rejects the report: the worker defers only that skill
+        // and the next round's check re-creates the baseline, so a package without upstream
+        // audit coordinates never enters the publication flow.
+        RegistryPackageProvenance provenance = null;
+        if (registrySync != null) {
+            var resolution = registrySync.provenanceFor(taskId, skillPath, sourceVersion);
+            if (resolution.kind() == RegistrySyncLeaseAppService.RegistryProvenanceResolution.Kind.UNRESOLVED) {
+                discardStagedUpload(uploadId, checked.objectKey());
+                return GithubPackageReportResult.rejected(GithubPackageReportResult.Status.RESULT_CONFLICT);
+            }
+            provenance = resolution.coordinates();
+        }
         return uploads.acceptReport(taskId, generation, tokenHash, admissionId,
                 commitSha, skillPath, uploadId, sizeBytes, sha256,
-                sourceTag(sourceTag), Instant.now());
+                sourceTag(sourceTag), provenance, Instant.now());
     }
 
     /**
@@ -227,7 +252,7 @@ public class GithubSyncUploadAppService {
         return value == null || value.isNull() ? null : value.asText();
     }
 
-    private void discardOversizedUpload(UUID uploadId, String objectKey) {
+    private void discardStagedUpload(UUID uploadId, String objectKey) {
         if (!uploads.failUpload(uploadId, Instant.now())) {
             return;
         }
@@ -235,7 +260,7 @@ public class GithubSyncUploadAppService {
             storage.deleteObject(objectKey);
         } catch (RuntimeException exception) {
             // FAILED uploads remain eligible for the existing compensation cleanup task.
-            log.warn("Could not immediately clean up oversized GitHub sync staged upload {}", uploadId);
+            log.warn("Could not immediately clean up rejected GitHub sync staged upload {}", uploadId);
         }
     }
 

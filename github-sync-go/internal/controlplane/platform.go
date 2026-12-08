@@ -8,6 +8,9 @@ import (
 
 const PlatformPauseCapability = "platform-pause/v1"
 
+// RegistrySyncCapability declares the REGISTRY_SYNC claim/check/cursor lifecycle.
+const RegistrySyncCapability = "registry-sync/v1"
+
 type PlatformControl struct {
 	Action          string `json:"action"`
 	PlatformVersion int64  `json:"platformVersion"`

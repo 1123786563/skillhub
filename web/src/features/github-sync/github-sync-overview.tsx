@@ -6,6 +6,7 @@ import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
 import { githubSyncStatusLabel } from './status-label'
 import { GithubSyncPlatformControl } from './github-sync-platform-control'
+import { GithubSyncRegistry } from './github-sync-registry'
 import { useGithubDeepDiscoveryConfiguration, useGithubDeepDiscoveryProgress, useGithubDeepDiscoverySummary } from './use-github-deep-discovery'
 import { useGithubCredentials, useGithubDiscoveryEntries, useGithubPlatformControl, useGithubSyncAdmissionPolicy, useGithubSyncRepositories, useGithubSyncRuns, useGithubSyncWorkerStatus } from './use-github-sync-admin'
 
@@ -42,6 +43,7 @@ export function GithubSyncOverview({ visible, onCollection, onSettings, onRuns, 
 
   return <div className="space-y-5">
     <GithubSyncPlatformControl visible={visible} />
+    <GithubSyncRegistry visible={visible} />
     {checklistNeeded ? <Card className="sync-section p-4 sm:p-5">
       <h2 className="font-semibold">{t('githubSync.preparation')}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{t('githubSync.preparationHelp')}</p>

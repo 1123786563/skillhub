@@ -12,6 +12,24 @@ describe('GitHub sync status locales', () => {
     expect(Object.keys(ko.githubSync.codes).sort()).toEqual(expected)
   })
 
+  it('describes registry upstream sources for administrators in every locale', () => {
+    const keys = [
+      'registryTitle', 'registryHelp', 'registryPause', 'registryResume',
+      'registryPauseRequested', 'registryResumeRequested', 'registryEmpty',
+      'registryScanInterval', 'registryBatchPages', 'registryLastTotal',
+      'registryScansTitle', 'registryScanPages', 'registryScanInProgress', 'registryScanCompleted',
+    ] as const
+    for (const key of keys) {
+      for (const locale of [en, zh, ru, ko]) {
+        expect(locale.githubSync[key], `${locale.githubSync.title}:${key}`).toBeTruthy()
+      }
+    }
+    for (const locale of [en, zh, ru, ko]) {
+      expect(locale.githubSync.registryState.ENABLED).toBeTruthy()
+      expect(locale.githubSync.registryState.PAUSED).toBeTruthy()
+    }
+  })
+
   it('describes known acquisition and archive failures for administrators', () => {
     for (const code of [
       'TREE_INCOMPLETE', 'SUBMODULE', 'SYMLINK', 'PACKAGE_TOO_LARGE',

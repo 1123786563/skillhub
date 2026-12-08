@@ -48,6 +48,13 @@ public class GithubSyncManagementQueryRepository {
     }
 
     @Transactional(readOnly = true)
+    public long registryCatalogNamespaceId() {
+        return Objects.requireNonNull(jdbc.queryForObject("""
+                SELECT id FROM namespace WHERE slug = 'skillhub-cn' AND type = 'CATALOG'
+                """, Long.class), "@skillhub-cn catalog namespace is missing");
+    }
+
+    @Transactional(readOnly = true)
     public AdmissionSnapshot admissionSnapshot() {
         long platformNamespaceId = platformNamespaceId();
         Instant now = Instant.now();

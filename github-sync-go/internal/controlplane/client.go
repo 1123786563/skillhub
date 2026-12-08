@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -77,6 +78,7 @@ type ClaimedTask struct {
 	OfficialDiscovery      *OfficialDiscoverySnapshot `json:"officialDiscovery,omitempty"`
 	RequiredCapabilities   []string                   `json:"requiredCapabilities,omitempty"`
 	Repository             *RepositorySnapshot        `json:"repository,omitempty"`
+	Registry               *RegistryTaskPayload       `json:"registry,omitempty"`
 	Credential             *GithubCredential          `json:"credential,omitempty"`
 	MaxPackageBytes        int64                      `json:"maxPackageBytes,omitempty"`
 	MaxSingleFileBytes     int64                      `json:"maxSingleFileBytes,omitempty"`
@@ -121,6 +123,31 @@ type SearchWindow struct {
 	Mode  string    `json:"mode"`
 	Since time.Time `json:"since,omitempty"`
 	Until time.Time `json:"until"`
+}
+
+// RegistryTaskPayload is the Java-owned scan window for a REGISTRY_SYNC task.
+// Java omits cursorPage before the first cursor persistence; the client then
+// normalizes it to PageFrom.
+type RegistryTaskPayload struct {
+	BaseURL    string `json:"baseUrl"`
+	PageFrom   int    `json:"pageFrom"`
+	PageTo     int    `json:"pageTo"`
+	PageSize   int    `json:"pageSize"`
+	CursorPage int    `json:"cursorPage,omitempty"`
+}
+
+// RegistrySkill mirrors one upstream catalog entry. Raw must carry the upstream
+// record's JSON verbatim; Java hashes it into the skip baseline.
+type RegistrySkill struct {
+	Namespace     string   `json:"namespace"`
+	Slug          string   `json:"slug"`
+	Name          string   `json:"name,omitempty"`
+	Description   string   `json:"description,omitempty"`
+	DescriptionZh string   `json:"descriptionZh,omitempty"`
+	Version       string   `json:"version,omitempty"`
+	Category      string   `json:"category,omitempty"`
+	Tags          []string `json:"tags,omitempty"`
+	Raw           string   `json:"raw,omitempty"`
 }
 
 type RepositorySnapshot struct {
@@ -260,7 +287,7 @@ func (c *Client) Claim(ctx context.Context, workerID, kind string) (*ClaimedTask
 // by an executor that implements their full lifecycle, including safe pause.
 func (c *Client) ClaimWithCapabilities(ctx context.Context, workerID, kind string, capabilities []string) (*ClaimedTask, error) {
 	if workerID == "" || len(workerID) > 128 ||
-		(kind != "DISCOVERY" && kind != "REPOSITORY_SYNC") {
+		(kind != "DISCOVERY" && kind != "REPOSITORY_SYNC" && kind != "REGISTRY_SYNC") {
 		return nil, errors.New("invalid worker ID or task kind")
 	}
 	if err := validateCapabilities(capabilities); err != nil {
@@ -280,9 +307,13 @@ func (c *Client) ClaimWithCapabilities(ctx context.Context, workerID, kind strin
 	if status == http.StatusNoContent {
 		return nil, nil
 	}
-	if task.TaskID == "" || task.RunID == "" || task.NamespaceID <= 0 ||
-		task.Lease.Generation < 1 || task.Lease.Token == "" || task.LeaseExpiresAt.IsZero() ||
-		task.Kind != kind {
+	if task.TaskID == "" || task.Lease.Generation < 1 || task.Lease.Token == "" ||
+		task.LeaseExpiresAt.IsZero() || task.Kind != kind {
+		return nil, errors.New("internal API returned an incomplete task")
+	}
+	// REGISTRY_SYNC tasks carry no run or namespace identity; they are scoped by
+	// their upstream source, like SourceID, and the registry window below.
+	if task.Kind != "REGISTRY_SYNC" && (task.RunID == "" || task.NamespaceID <= 0) {
 		return nil, errors.New("internal API returned an incomplete task")
 	}
 	if err := validateOfficialTask(task, capabilities); err != nil {
@@ -312,7 +343,101 @@ func (c *Client) ClaimWithCapabilities(ctx context.Context, workerID, kind strin
 			task.MaxFilesPerPackage < 1 || task.MaxUploadBytes < 1) {
 		return nil, errors.New("internal API returned no package limits")
 	}
+	if task.Kind == "REGISTRY_SYNC" {
+		if err := validateRegistryTask(task.Registry); err != nil {
+			return nil, err
+		}
+	}
 	return &task, nil
+}
+
+// validateRegistryTask also normalizes an absent cursor page to the first page.
+func validateRegistryTask(registry *RegistryTaskPayload) error {
+	if registry == nil {
+		return errors.New("internal API returned an incomplete registry task")
+	}
+	parsed, err := url.Parse(registry.BaseURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" ||
+		registry.PageFrom < 1 || registry.PageTo < registry.PageFrom || registry.PageSize < 1 {
+		return errors.New("internal API returned an incomplete registry task")
+	}
+	if registry.CursorPage < registry.PageFrom {
+		registry.CursorPage = registry.PageFrom
+	}
+	return nil
+}
+
+// CheckRegistrySkill diffs one upstream catalog entry against the persisted
+// baseline. skip=true means the digest matched and no acquisition is needed.
+func (c *Client) CheckRegistrySkill(ctx context.Context, taskID string, lease LeaseProof,
+	skill RegistrySkill) (bool, error) {
+	if taskID == "" || skill.Namespace == "" || skill.Slug == "" {
+		return false, errors.New("invalid registry skill check")
+	}
+	var response struct {
+		RegistrySkip bool `json:"registrySkip"`
+	}
+	_, err := c.post(ctx, "/tasks/"+url.PathEscape(taskID)+"/registry-skill-check", map[string]any{
+		"lease": lease, "registrySkill": skill,
+	}, &response)
+	if err != nil {
+		return false, err
+	}
+	return response.RegistrySkip, nil
+}
+
+// ReportRegistryCursor persists the last finished catalog page so a reclaimed
+// scan resumes there. Java acknowledges with 204 and an empty body.
+func (c *Client) ReportRegistryCursor(ctx context.Context, taskID string,
+	lease LeaseProof, cursorPage int) error {
+	if taskID == "" || cursorPage < 1 {
+		return errors.New("invalid registry cursor report")
+	}
+	status, err := c.post(ctx, "/tasks/"+url.PathEscape(taskID)+"/registry-cursor", map[string]any{
+		"lease": lease, "cursorPage": cursorPage,
+	}, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusNoContent {
+		return errors.New("internal API did not acknowledge the registry cursor")
+	}
+	return nil
+}
+
+// CompleteRegistry closes a registry scan window. lastPage is the last fully
+// finished catalog page and upstreamTotal the catalog size snapshot Java
+// persists for its next scheduling round. A deferred window may carry a retry
+// time; Java supplies its own short backoff when omitted.
+func (c *Client) CompleteRegistry(ctx context.Context, taskID string, lease LeaseProof,
+	lastPage int, complete bool, retryAt time.Time, upstreamTotal int) error {
+	if taskID == "" || lastPage < 1 || upstreamTotal < 0 || (complete && !retryAt.IsZero()) ||
+		(!retryAt.IsZero() && !retryAt.After(time.Now())) {
+		return errors.New("invalid registry completion")
+	}
+	coverage := "INCOMPLETE"
+	if complete {
+		coverage = "COMPLETE"
+	}
+	request := map[string]any{
+		"lease": lease, "coverage": coverage, "pathCheckpoint": strconv.Itoa(lastPage),
+		"upstreamTotal": upstreamTotal,
+	}
+	if !retryAt.IsZero() {
+		request["retryAt"] = retryAt
+	}
+	var response struct {
+		Status string `json:"status"`
+	}
+	_, err := c.post(ctx, "/tasks/"+url.PathEscape(taskID)+"/complete", request, &response)
+	if err != nil {
+		return err
+	}
+	if (complete && response.Status != "ACQUISITION_COMPLETE") ||
+		(!complete && response.Status != "RETRY_WAIT") {
+		return errors.New("internal API returned inconsistent registry status")
+	}
+	return nil
 }
 
 func (c *Client) Renew(ctx context.Context, taskID string, lease LeaseProof) (time.Time, error) {

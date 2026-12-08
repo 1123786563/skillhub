@@ -39,6 +39,24 @@ Go 到 Java 的内部 HTTP 连接默认直连。跨主机部署时要在可信�
 
 验证范围见[验证说明](../openspec/changes/add-github-skill-sync/verification.md)。受控 GitHub fixture、合成仓库性能数据与公网采集结果必须分别记录；不得把测试候选当作真实探索成果。
 
+## 注册表上游同步（skillhub.cn）
+
+注册表上游同步独立于 GitHub 采集：Go 按页拉取 skillhub.cn 公开目录，Java 维护逐技能元数据基线并做差异判定，仅对变化的技能经既有准入→暂存→摄入链路取包，审核通过后发布进 `@skillhub-cn` 目录。平台采集暂停同样作用于注册表批次；目录扫描与逐包取包的合同见[内部接口第10节](api/github-sync-internal.md#10-注册表上游任务合同)。
+
+V150 迁移预置一行 `https://api.skillhub.cn` 来源，初始 `PAUSED`；迁移本身不会启动任何采集。管理员先在 staging 完成一次小规模试运行（审核容量、对象存储与安全扫描链路），再在生产启用。启用与暂停在 `/dashboard/github-sync` 的“Registry 配置”页签操作，或调用 `PUT /api/v1/admin/github-sync/registry/source/status`（见[管理接口说明](api/github-sync-admin.md#注册表上游来源)）；`GET /scans` 查看最近一轮的页覆盖、完成与进行中批次。目录总数未知时，下一轮以单页探测开始，按轮次逐步铺开批次。
+
+注册表同步的调度与取包受两条主机允许列表约束，Java 与 Go 需同时升级到支持 `registry-sync/v1` 能力的版本：
+
+| 变量 | 侧 | 说明 | 默认 |
+| --- | --- | --- | --- |
+| `SKILLHUB_GITHUB_SYNC_REGISTRY_ALLOWED_HOSTS` | Go | 目录 API 允许主机（精确 host[:port]，逗号分隔） | `api.skillhub.cn` |
+| `SKILLHUB_GITHUB_SYNC_REGISTRY_DOWNLOAD_ALLOWED_HOSTS` | Go | 下载 302 跳转目标允许主机 | `skillhub-1388575217.cos.accelerate.myqcloud.com` |
+| `SKILLHUB_GITHUB_SYNC_REGISTRY_WORKERS` | Go | 注册表工作池并发数 | 1 |
+| `SKILLHUB_GITHUB_SYNC_REGISTRY_MIN_REQUEST_INTERVAL` | Go | 对上游目录与下载的最小请求间隔 | `500ms` |
+| `SKILLHUB_GITHUB_SYNC_REGISTRY_SCHEDULER_INTERVAL_MS` | Java | 注册表扫描轮调度周期 | 60000 |
+
+单技能因付费（402）、不可下载或交付失败被延后时，批次仍按完成结算并在下轮重新准入；运维侧通过 Go 日志的 `Registry skill deferred` 行（slug 与分类）和窗口汇总行观察延后。`SKILLHUB_GITHUB_SYNC_TEMP_ROOT` 与 S3 允许主机配置复用 GitHub 采集的既有要求。
+
 ## 从源码构建 Java 镜像
 
 从仓库根目录使用 `server/Dockerfile` 构建时，容器不会自动读取宿主机的 Maven settings。需要构建期 Maven 镜像源、代理或仓库认证时，可通过可选的 BuildKit secret 提供受保护的 settings 文件：

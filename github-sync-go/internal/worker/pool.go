@@ -17,27 +17,34 @@ import (
 type PoolConfig struct {
 	DiscoveryWorkers  int
 	RepositoryWorkers int
+	RegistryWorkers   int
 	PollInterval      time.Duration
 	Discovery         DiscoveryLimits
 	Repository        RepositoryLimits
+	Registry          RegistryLimits
 }
 
 type Counters struct {
 	DiscoveryClaims  atomic.Uint64
 	RepositoryClaims atomic.Uint64
+	RegistryClaims   atomic.Uint64
 	DiscoveryErrors  atomic.Uint64
 	RepositoryErrors atomic.Uint64
+	RegistryErrors   atomic.Uint64
 	DiscoveryActive  atomic.Int64
 	RepositoryActive atomic.Int64
+	RegistryActive   atomic.Int64
 	DiscoveryReady   atomic.Bool
 	RepositoryReady  atomic.Bool
+	RegistryReady    atomic.Bool
 }
 
 // supportedCapabilities describes the lifecycle implemented by the executable.
 // Java configuration still determines whether official work is scheduled.
 func supportedCapabilities() []string {
 	return []string{controlplane.OfficialDiscoveryCapability, controlplane.OfficialCheckpointCapability,
-		controlplane.OfficialPauseCapability, controlplane.OfficialOwnerCapability, controlplane.PlatformPauseCapability}
+		controlplane.OfficialPauseCapability, controlplane.OfficialOwnerCapability, controlplane.PlatformPauseCapability,
+		controlplane.RegistrySyncCapability}
 }
 
 // Run starts separate bounded claim loops. Each loop claims only its task kind,
@@ -45,9 +52,11 @@ func supportedCapabilities() []string {
 func Run(ctx context.Context, control *controlplane.Client,
 	config PoolConfig, counters *Counters) error {
 	if control == nil || counters == nil || config.DiscoveryWorkers < 1 ||
-		config.RepositoryWorkers < 1 || config.DiscoveryWorkers > 32 ||
-		config.RepositoryWorkers > 32 || config.PollInterval < time.Second ||
-		config.Discovery.MaxPagesPerLease < 1 || config.Repository.MaxWorkspaceBytes < 1 {
+		config.RepositoryWorkers < 1 || config.RegistryWorkers < 1 ||
+		config.DiscoveryWorkers > 32 || config.RepositoryWorkers > 32 ||
+		config.RegistryWorkers > 32 || config.PollInterval < time.Second ||
+		config.Discovery.MaxPagesPerLease < 1 || config.Repository.MaxWorkspaceBytes < 1 ||
+		config.Registry.MinRequestInterval < 0 || len(config.Registry.DownloadAllowedHosts) == 0 {
 		return errors.New("invalid GitHub sync worker pool configuration")
 	}
 	instance := make([]byte, 6)
@@ -78,6 +87,7 @@ func Run(ctx context.Context, control *controlplane.Client,
 	}
 	start("DISCOVERY", config.DiscoveryWorkers)
 	start("REPOSITORY_SYNC", config.RepositoryWorkers)
+	start("REGISTRY_SYNC", config.RegistryWorkers)
 	running.Wait()
 	return ctx.Err()
 }
@@ -102,6 +112,8 @@ func claimLoop(ctx context.Context, control *controlplane.Client, config PoolCon
 		countActive(counters, kind, 1)
 		if kind == "DISCOVERY" {
 			err = ExecuteDiscovery(ctx, control, task, config.Discovery)
+		} else if kind == "REGISTRY_SYNC" {
+			err = ExecuteRegistry(ctx, control, task, config.Registry)
 		} else {
 			err = ExecuteRepository(ctx, control, task, config.Repository)
 		}
@@ -126,6 +138,8 @@ func pause(ctx context.Context, interval time.Duration) {
 func countClaim(counters *Counters, kind string) {
 	if kind == "DISCOVERY" {
 		counters.DiscoveryClaims.Add(1)
+	} else if kind == "REGISTRY_SYNC" {
+		counters.RegistryClaims.Add(1)
 	} else {
 		counters.RepositoryClaims.Add(1)
 	}
@@ -134,6 +148,8 @@ func countClaim(counters *Counters, kind string) {
 func countError(counters *Counters, kind string) {
 	if kind == "DISCOVERY" {
 		counters.DiscoveryErrors.Add(1)
+	} else if kind == "REGISTRY_SYNC" {
+		counters.RegistryErrors.Add(1)
 	} else {
 		counters.RepositoryErrors.Add(1)
 	}
@@ -142,6 +158,8 @@ func countError(counters *Counters, kind string) {
 func countActive(counters *Counters, kind string, delta int64) {
 	if kind == "DISCOVERY" {
 		counters.DiscoveryActive.Add(delta)
+	} else if kind == "REGISTRY_SYNC" {
+		counters.RegistryActive.Add(delta)
 	} else {
 		counters.RepositoryActive.Add(delta)
 	}
@@ -150,6 +168,8 @@ func countActive(counters *Counters, kind string, delta int64) {
 func setReady(counters *Counters, kind string, ready bool) {
 	if kind == "DISCOVERY" {
 		counters.DiscoveryReady.Store(ready)
+	} else if kind == "REGISTRY_SYNC" {
+		counters.RegistryReady.Store(ready)
 	} else {
 		counters.RepositoryReady.Store(ready)
 	}

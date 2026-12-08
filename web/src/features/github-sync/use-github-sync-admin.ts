@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { githubSyncAdminApi, type GithubPlatformControlUpdateInput, type GithubSearchRuleInput, type GithubSyncAdmissionPolicyInput, type GithubSyncRepositoryQuery, type GithubSyncRunQuery, type GithubSyncSchedulePolicyInput } from '@/api/client'
+import { githubSyncAdminApi, type GithubPlatformControlUpdateInput, type GithubRegistrySourceStatusInput, type GithubSearchRuleInput, type GithubSyncAdmissionPolicyInput, type GithubSyncRepositoryQuery, type GithubSyncRunQuery, type GithubSyncSchedulePolicyInput } from '@/api/client'
 
 const STATUS_REFRESH_MS = 30_000
 const DETAIL_PAGE_SIZE = 20
@@ -19,6 +19,35 @@ export function useUpdateGithubPlatformControl() {
   return useMutation({
     mutationFn: (body: GithubPlatformControlUpdateInput) => githubSyncAdminApi.updatePlatformControl(body),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['github-sync', 'platform-control'] }),
+  })
+}
+
+export function useGithubRegistrySources(enabled = true) {
+  return useQuery({
+    queryKey: ['github-sync', 'registry-sources'],
+    queryFn: ({ signal }) => githubSyncAdminApi.registrySources(signal),
+    enabled,
+    refetchInterval: enabled ? STATUS_REFRESH_MS : false,
+  })
+}
+
+export function useGithubRegistryScans(enabled = true) {
+  return useQuery({
+    queryKey: ['github-sync', 'registry-scans'],
+    queryFn: ({ signal }) => githubSyncAdminApi.registryScans(signal),
+    enabled,
+    refetchInterval: enabled ? STATUS_REFRESH_MS : false,
+  })
+}
+
+export function useUpdateGithubRegistrySource() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: GithubRegistrySourceStatusInput) => githubSyncAdminApi.updateRegistrySourceStatus(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['github-sync', 'registry-sources'] })
+      void queryClient.invalidateQueries({ queryKey: ['github-sync', 'registry-scans'] })
+    },
   })
 }
 

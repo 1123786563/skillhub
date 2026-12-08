@@ -914,6 +914,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/github-sync/registry/source/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 启用或暂停注册表上游来源 */
+        put: operations["updateStatus"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/github-sync/platform-control": {
         parameters: {
             query?: never;
@@ -9532,6 +9549,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/github-sync/registry/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看注册表上游来源配置与启停状态 */
+        get: operations["sources_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/github-sync/registry/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看注册表目录扫描进度 */
+        get: operations["scans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/github-sync/discovery-entries": {
         parameters: {
             query?: never;
@@ -10979,6 +11030,34 @@ export interface components {
             effectiveRepositoryInterval?: string;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        RegistrySourceStatusRequest: {
+            /** Format: int64 */
+            sourceId: number;
+            status: string;
+        };
+        ApiResponseRegistrySourceResponse: {
+            /** Format: int32 */
+            code?: number;
+            msg?: string;
+            data?: components["schemas"]["RegistrySourceResponse"];
+            /** Format: date-time */
+            timestamp?: string;
+            requestId?: string;
+            errorCode?: string;
+            errorArgs?: string[];
+        };
+        RegistrySourceResponse: {
+            /** Format: int64 */
+            sourceId?: number;
+            baseUrl?: string;
+            status?: string;
+            /** Format: int32 */
+            scanIntervalMinutes?: number;
+            /** Format: int32 */
+            batchPages?: number;
+            /** Format: int32 */
+            lastTotal?: number;
         };
         GithubPlatformControlUpdateRequest: {
             /** Format: int64 */
@@ -16609,6 +16688,40 @@ export interface components {
             /** Format: date-time */
             asOf?: string;
         };
+        ApiResponseListRegistrySourceResponse: {
+            /** Format: int32 */
+            code?: number;
+            msg?: string;
+            data?: components["schemas"]["RegistrySourceResponse"][];
+            /** Format: date-time */
+            timestamp?: string;
+            requestId?: string;
+            errorCode?: string;
+            errorArgs?: string[];
+        };
+        ApiResponseListRegistryScanProgressResponse: {
+            /** Format: int32 */
+            code?: number;
+            msg?: string;
+            data?: components["schemas"]["RegistryScanProgressResponse"][];
+            /** Format: date-time */
+            timestamp?: string;
+            requestId?: string;
+            errorCode?: string;
+            errorArgs?: string[];
+        };
+        RegistryScanProgressResponse: {
+            /** Format: int64 */
+            sourceId?: number;
+            baseUrl?: string;
+            status?: string;
+            /** Format: int32 */
+            totalPages?: number;
+            /** Format: int32 */
+            inProgress?: number;
+            /** Format: int32 */
+            completed?: number;
+        };
         ApiResponseGithubDeepDiscoverySummary: {
             /** Format: int32 */
             code?: number;
@@ -19605,6 +19718,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseGithubSyncSchedulePolicyResponse"];
+                };
+            };
+        };
+    };
+    updateStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistrySourceStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRegistrySourceResponse"];
                 };
             };
         };
@@ -33802,6 +33939,46 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePageGithubSyncRepositoryOrigin"];
+                };
+            };
+        };
+    };
+    sources_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListRegistrySourceResponse"];
+                };
+            };
+        };
+    };
+    scans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListRegistryScanProgressResponse"];
                 };
             };
         };

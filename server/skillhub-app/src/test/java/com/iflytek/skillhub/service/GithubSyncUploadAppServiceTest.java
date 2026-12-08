@@ -5,6 +5,7 @@ import com.iflytek.skillhub.config.SkillPublishProperties;
 import com.iflytek.skillhub.githubsync.GithubPackageReportResult;
 import com.iflytek.skillhub.githubsync.GithubSourceTag;
 import com.iflytek.skillhub.githubsync.GithubSyncUploadRepository;
+import com.iflytek.skillhub.githubsync.RegistryPackageProvenance;
 import com.iflytek.skillhub.storage.ObjectMetadata;
 import com.iflytek.skillhub.storage.ObjectStorageService;
 import com.iflytek.skillhub.storage.PresignedUpload;
@@ -50,6 +51,7 @@ class GithubSyncUploadAppServiceTest {
 
     @Mock private GithubSyncUploadRepository uploads;
     @Mock private ObjectStorageService storage;
+    @Mock private RegistrySyncLeaseAppService registrySync;
 
     @Test
     void localStorageFailureDoesNotPropagateUntrustedExceptionContent() throws IOException {
@@ -107,12 +109,12 @@ class GithubSyncUploadAppServiceTest {
 
         assertThatThrownBy(() -> service(new SkillPublishProperties()).report(
                 UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(), COMMIT, "skills/demo",
-                uploadId, 12, DIGEST, null))
+                uploadId, 12, DIGEST, null, null))
                 .isInstanceOf(StorageAccessException.class)
                 .hasMessageNotContaining(marker)
                 .hasNoCause();
         verify(uploads, never()).acceptReport(any(), anyLong(), any(), any(), any(),
-                any(), any(), anyLong(), any(), any(), any());
+                any(), any(), anyLong(), any(), any(), any(), any());
     }
 
     @Test
@@ -169,13 +171,13 @@ class GithubSyncUploadAppServiceTest {
         when(uploads.failUpload(eq(uploadId), any())).thenReturn(true);
 
         var result = service(policy).report(UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(),
-                COMMIT, "skills/demo", uploadId, 12, DIGEST, null);
+                COMMIT, "skills/demo", uploadId, 12, DIGEST, null, null);
 
         assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.TOO_LARGE);
         verify(uploads).failUpload(eq(uploadId), any(Instant.class));
         verify(storage).deleteObject(OBJECT_KEY);
         verify(uploads, never()).acceptReport(any(), anyLong(), any(), any(), any(),
-                any(), any(), anyLong(), any(), any(), any());
+                any(), any(), anyLong(), any(), any(), any(), any());
     }
 
     @Test
@@ -189,19 +191,19 @@ class GithubSyncUploadAppServiceTest {
         when(storage.getMetadata(OBJECT_KEY)).thenReturn(new ObjectMetadata(12, "application/zip", Instant.now()));
         UUID ingestionId = UUID.randomUUID();
         when(uploads.acceptReport(any(), eq(1L), any(), any(), eq(COMMIT), eq("skills/demo"),
-                eq(uploadId), eq(12L), eq(DIGEST), any(), any()))
+                eq(uploadId), eq(12L), eq(DIGEST), any(), any(), any()))
                 .thenReturn(new GithubPackageReportResult(GithubPackageReportResult.Status.RECEIVED, ingestionId, null));
 
         var result = service(new SkillPublishProperties()).report(UUID.randomUUID(), 1, TOKEN,
                 UUID.randomUUID(), COMMIT, "skills/demo", uploadId, 12, DIGEST,
                 new ObjectMapper().readTree("""
                         {"status":"AFTER_TAG","tag":"v1.3.2 extra","tagCommitSha":"%s","commitsAfterTag":3}
-                        """.formatted("d".repeat(40))));
+                        """.formatted("d".repeat(40))), null);
 
         assertThat(result.ingestionId()).isEqualTo(ingestionId);
         verify(uploads).acceptReport(any(), eq(1L), any(), any(), eq(COMMIT), eq("skills/demo"),
                 eq(uploadId), eq(12L), eq(DIGEST),
-                eq(new GithubSourceTag("UNKNOWN", null, null, null, "INVALID_REPORT")), any());
+                eq(new GithubSourceTag("UNKNOWN", null, null, null, "INVALID_REPORT")), any(), any());
     }
 
     @Test
@@ -237,11 +239,64 @@ class GithubSyncUploadAppServiceTest {
                 new ObjectMetadata(12, "application/zip", Instant.now()));
 
         var result = service(policy).report(UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(),
-                COMMIT, "skills/demo", uploadId, 8, DIGEST, null);
+                COMMIT, "skills/demo", uploadId, 8, DIGEST, null, null);
 
         assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.TOO_LARGE);
         verify(uploads).failUpload(eq(uploadId), any(Instant.class));
         verify(storage).deleteObject(OBJECT_KEY);
+    }
+
+    @Test
+    void unresolvableRegistryProvenanceRejectsTheReportWithoutIngestion() {
+        UUID uploadId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        when(uploads.lookupReport(any(), eq(1L), any(), any(), eq(COMMIT),
+                eq("skills/demo"), eq(uploadId), eq(12L), eq(DIGEST), any()))
+                .thenReturn(new GithubPackageReportResult(
+                        GithubPackageReportResult.Status.READY_TO_CHECK_OBJECT, null, OBJECT_KEY));
+        when(storage.exists(OBJECT_KEY)).thenReturn(true);
+        when(storage.getMetadata(OBJECT_KEY)).thenReturn(
+                new ObjectMetadata(12, "application/zip", Instant.now()));
+        when(registrySync.provenanceFor(taskId, "skills/demo", "1.4.0"))
+                .thenReturn(RegistrySyncLeaseAppService.RegistryProvenanceResolution.unresolved());
+        when(uploads.failUpload(eq(uploadId), any())).thenReturn(true);
+
+        var result = registryService().report(taskId, 1, TOKEN, UUID.randomUUID(),
+                COMMIT, "skills/demo", uploadId, 12, DIGEST, null, "1.4.0");
+
+        // No upstream audit coordinates, no publication path: the report is rejected so the
+        // worker defers only this skill and the next round's check re-creates the baseline.
+        assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.RESULT_CONFLICT);
+        verify(uploads, never()).acceptReport(any(), anyLong(), any(), any(), any(),
+                any(), any(), anyLong(), any(), any(), any(), any());
+        verify(uploads).failUpload(eq(uploadId), any(Instant.class));
+        verify(storage).deleteObject(OBJECT_KEY);
+    }
+
+    @Test
+    void resolvedRegistryProvenanceIsStoredOnTheIngestion() {
+        UUID uploadId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        when(uploads.lookupReport(any(), eq(1L), any(), any(), eq(COMMIT),
+                eq("skills/demo"), eq(uploadId), eq(12L), eq(DIGEST), any()))
+                .thenReturn(new GithubPackageReportResult(
+                        GithubPackageReportResult.Status.READY_TO_CHECK_OBJECT, null, OBJECT_KEY));
+        when(storage.exists(OBJECT_KEY)).thenReturn(true);
+        when(storage.getMetadata(OBJECT_KEY)).thenReturn(
+                new ObjectMetadata(12, "application/zip", Instant.now()));
+        var provenance = new RegistryPackageProvenance("anthropic", "skills/demo", "1.4.0",
+                "https://api.skillhub.cn/api/v1/download?slug=skills%2Fdemo&namespace=anthropic");
+        when(registrySync.provenanceFor(taskId, "skills/demo", "1.4.0"))
+                .thenReturn(RegistrySyncLeaseAppService.RegistryProvenanceResolution.resolved(provenance));
+        when(uploads.acceptReport(any(), eq(1L), any(), any(), eq(COMMIT), eq("skills/demo"),
+                eq(uploadId), eq(12L), eq(DIGEST), any(), eq(provenance), any()))
+                .thenReturn(new GithubPackageReportResult(
+                        GithubPackageReportResult.Status.RECEIVED, UUID.randomUUID(), null));
+
+        var result = registryService().report(taskId, 1, TOKEN, UUID.randomUUID(),
+                COMMIT, "skills/demo", uploadId, 12, DIGEST, null, "1.4.0");
+
+        assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.RECEIVED);
     }
 
     @Test
@@ -256,7 +311,7 @@ class GithubSyncUploadAppServiceTest {
                         GithubPackageReportResult.Status.RECEIVED, ingestionId, null));
 
         var result = service(policy).report(UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(),
-                COMMIT, "skills/demo", uploadId, 12, DIGEST, null);
+                COMMIT, "skills/demo", uploadId, 12, DIGEST, null, null);
 
         assertThat(result.ingestionId()).isEqualTo(ingestionId);
         verifyNoInteractions(storage);
@@ -276,7 +331,7 @@ class GithubSyncUploadAppServiceTest {
                 .when(storage).deleteObject(OBJECT_KEY);
 
         var result = service(policy).report(UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(),
-                COMMIT, "skills/demo", uploadId, 12, DIGEST, null);
+                COMMIT, "skills/demo", uploadId, 12, DIGEST, null, null);
 
         assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.TOO_LARGE);
         verify(uploads).failUpload(eq(uploadId), any(Instant.class));
@@ -293,7 +348,7 @@ class GithubSyncUploadAppServiceTest {
                         GithubPackageReportResult.Status.READY_TO_CHECK_OBJECT, null, OBJECT_KEY));
 
         var result = service(policy).report(UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(),
-                COMMIT, "skills/demo", uploadId, 12, DIGEST, null);
+                COMMIT, "skills/demo", uploadId, 12, DIGEST, null, null);
 
         assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.TOO_LARGE);
         verify(uploads).failUpload(eq(uploadId), any(Instant.class));
@@ -330,5 +385,10 @@ class GithubSyncUploadAppServiceTest {
     private GithubSyncUploadAppService service(SkillPublishProperties policy) {
         return new GithubSyncUploadAppService(uploads, storage, new StorageProperties(),
                 policy, Duration.ofMinutes(5));
+    }
+
+    private GithubSyncUploadAppService registryService() {
+        return new GithubSyncUploadAppService(uploads, storage, new StorageProperties(),
+                new SkillPublishProperties(), registrySync, Duration.ofMinutes(5));
     }
 }

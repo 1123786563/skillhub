@@ -7,6 +7,7 @@ import com.iflytek.skillhub.githubsync.GithubSyncPublicationRepository;
 import com.iflytek.skillhub.infra.jpa.JdbcGithubSyncManualBindingRepository;
 import com.iflytek.skillhub.infra.jpa.JdbcGithubSyncPublicationRepository;
 import com.iflytek.skillhub.listener.GithubSyncReviewResolutionListener;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -123,15 +124,48 @@ class GithubSyncPathMoveReviewTransactionTest {
         assertThat(jdbc.queryForObject("SELECT status FROM skill_version WHERE id=?", String.class, fixture.versionId())).isEqualTo("PENDING_REVIEW");
     }
 
-    private void decide(Fixture fixture, String decision) {
+    @ParameterizedTest
+    @CsvSource({"APPROVED", "REJECTED"})
+    void registryCoordinateReviewIsDecidableWithoutSourceBinding(String decision) {
+        RegistryFixture fixture = registryFixture();
+        decide(fixture.reviewId(), fixture.skillId(), fixture.versionId(), decision);
+        assertThat(status("review_task", fixture.reviewId())).isEqualTo(decision);
+        assertThat(status("github_sync_package_ingestion", fixture.original())).isEqualTo(decision);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM github_source_skill_binding WHERE namespace_id=?",
+                Integer.class, fixture.namespaceId())).isZero();
+    }
+
+    @Test
+    void registryNewerTargetStillFencesStaleDecision() {
+        RegistryFixture fixture = registryFixture();
+        UUID newer = registryIngestion(fixture.sourceId(), fixture.namespaceId(), "d".repeat(64));
         new TransactionTemplate(transactions).executeWithoutResult(tx -> {
-            jdbc.update("UPDATE review_task SET status=?,review_comment='Reviewed fixture' WHERE id=?", decision, fixture.reviewId());
-            jdbc.update("UPDATE skill_version SET status=? WHERE id=?", decision.equals("APPROVED") ? "PUBLISHED" : "REJECTED", fixture.versionId());
+            long version = jdbc.queryForObject(
+                    "INSERT INTO skill_version(skill_id,version,status,github_sync_ingestion_id) VALUES (?,'0.0.0-new','PENDING_REVIEW',?) RETURNING id",
+                    Long.class, fixture.skillId(), newer);
+            assertThat(publications.registryReadyForReview(registryClaimFor(newer, fixture),
+                    fixture.skillId(), version, Instant.now())).isTrue();
+        });
+        assertThat(status("github_sync_package_ingestion", fixture.original())).isEqualTo("SUPERSEDED");
+        assertThatThrownBy(() -> decide(fixture.reviewId(), fixture.skillId(), fixture.versionId(), "APPROVED"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("no longer the latest target");
+        assertThat(status("review_task", fixture.reviewId())).isEqualTo("PENDING");
+    }
+
+    private void decide(Fixture fixture, String decision) {
+        decide(fixture.reviewId(), fixture.skillId(), fixture.versionId(), decision);
+    }
+
+    private void decide(long reviewId, long skillId, long versionId, String decision) {
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            jdbc.update("UPDATE review_task SET status=?,review_comment='Reviewed fixture' WHERE id=?", decision, reviewId);
+            jdbc.update("UPDATE skill_version SET status=? WHERE id=?", decision.equals("APPROVED") ? "PUBLISHED" : "REJECTED", versionId);
             if (decision.equals("APPROVED")) {
-                jdbc.update("UPDATE skill SET latest_version_id=? WHERE id=?", fixture.versionId(), fixture.skillId());
-                events.publishEvent(new ReviewApprovedEvent(fixture.reviewId(), fixture.skillId(), fixture.versionId(), "reviewer", "github-sync-publisher"));
+                jdbc.update("UPDATE skill SET latest_version_id=? WHERE id=?", versionId, skillId);
+                events.publishEvent(new ReviewApprovedEvent(reviewId, skillId, versionId, "reviewer", "github-sync-publisher"));
             } else {
-                events.publishEvent(new ReviewRejectedEvent(fixture.reviewId(), fixture.skillId(), fixture.versionId(), "reviewer", "github-sync-publisher", "Reviewed fixture"));
+                events.publishEvent(new ReviewRejectedEvent(reviewId, skillId, versionId, "reviewer", "github-sync-publisher", "Reviewed fixture"));
             }
         });
     }
@@ -183,6 +217,48 @@ class GithubSyncPathMoveReviewTransactionTest {
         return task;
     }
 
+    private RegistryFixture registryFixture() {
+        return new TransactionTemplate(transactions).execute(tx -> {
+            String suffix = UUID.randomUUID().toString();
+            long namespace = jdbc.queryForObject("INSERT INTO namespace(slug,display_name,type,created_by) VALUES (?,'Catalog','CATALOG','github-sync-publisher') RETURNING id", Long.class, "registry-" + suffix);
+            long skill = jdbc.queryForObject("INSERT INTO skill(namespace_id,slug,owner_id,visibility,github_sync_managed) VALUES (?,'skill','github-sync-publisher','PUBLIC',TRUE) RETURNING id", Long.class, namespace);
+            long source = jdbc.queryForObject("INSERT INTO registry_source(base_url) VALUES (?) RETURNING id", Long.class, "https://api-" + suffix + ".example");
+            UUID original = registryIngestion(source, namespace, DIGEST);
+            long version = jdbc.queryForObject("INSERT INTO skill_version(skill_id,version,status,github_sync_ingestion_id,github_sync_revision) VALUES (?,'0.0.0-original','PENDING_REVIEW',?,1) RETURNING id", Long.class, skill, original);
+            jdbc.update("UPDATE github_sync_package_ingestion SET status='READY_FOR_REVIEW',publication_token=NULL,publication_expires_at=NULL,published_skill_id=?,published_version_id=? WHERE id=?", skill, version, original);
+            long review = jdbc.queryForObject("INSERT INTO review_task(skill_version_id,skill_id,skill_version,namespace_id,subject_type,subject_id,subject_version_id,subject_version,submitted_by,origin_type,github_sync_ingestion_id) VALUES (?,?,'0.0.0-original',?,'SKILL_VERSION',?,?,'0.0.0-original','github-sync-publisher','GITHUB_SYNC',?) RETURNING id", Long.class, version, skill, namespace, skill, version, original);
+            return new RegistryFixture(namespace, source, original, skill, version, review);
+        });
+    }
+
+    private UUID registryIngestion(long source, long namespace, String digest) {
+        UUID task = UUID.randomUUID(), admission = UUID.randomUUID(), upload = UUID.randomUUID(),
+                ingestion = UUID.randomUUID(), token = UUID.randomUUID();
+        jdbc.update("INSERT INTO registry_sync_task(id,source_id,page_from,page_to,page_size,status) VALUES (?,?,1,1,100,'ACQUISITION_COMPLETE')", task, source);
+        jdbc.update("INSERT INTO github_sync_package_admission(id,task_id,namespace_id,repository_id,commit_sha,skill_path,lease_generation) VALUES (?,?,?,?,?,'registry-skill','1')", admission, task, namespace, source, COMMIT);
+        jdbc.update("INSERT INTO github_sync_staged_upload(id,admission_id,object_key,mode,ticket_hash,size_bytes,sha256,status,expires_at) VALUES (?,?,?,'LOCAL_STREAM',?,1,?,'ACCEPTED',now()+interval '1 day')", upload, admission, upload.toString(), DIGEST, digest);
+        jdbc.update("""
+                INSERT INTO github_sync_package_ingestion
+                    (id,task_id,admission_id,upload_id,namespace_id,repository_id,commit_sha,skill_path,
+                     object_key,size_bytes,sha256,status,content_sha256,validated_at,
+                     publication_token,publication_expires_at,
+                     registry_namespace,registry_slug,registry_version)
+                VALUES (?,?,?,?,?,?,?,'registry-skill',?,1,?,'VALIDATED',?,now(),?,now()+interval '1 hour','skillhub','registry-skill','1.2.3')
+                """, ingestion, task, admission, upload, namespace, source, COMMIT,
+                upload.toString(), digest, digest, token);
+        return ingestion;
+    }
+
+    private GithubSyncPublicationRepository.ClaimedPublication registryClaimFor(UUID ingestion,
+                                                                               RegistryFixture fixture) {
+        UUID token = jdbc.queryForObject(
+                "SELECT publication_token FROM github_sync_package_ingestion WHERE id=?", UUID.class, ingestion);
+        return new GithubSyncPublicationRepository.ClaimedPublication(ingestion, token,
+                fixture.namespaceId(), "skillhub-cn", fixture.sourceId(), null, "registry-skill",
+                null, "PUBLIC", "fixture/" + ingestion, 1, DIGEST, DIGEST, null, 1,
+                "skillhub", "registry-skill");
+    }
+
     private UUID ingestion(UUID task, long namespace, long repository, String path, String digest) {
         UUID admission = UUID.randomUUID(), upload = UUID.randomUUID(), ingestion = UUID.randomUUID(), token = UUID.randomUUID();
         jdbc.update("INSERT INTO github_sync_package_admission(id,task_id,namespace_id,repository_id,commit_sha,skill_path,lease_generation) VALUES (?,?,?,?,?,?,1)", admission, task, namespace, repository, COMMIT, path);
@@ -195,7 +271,7 @@ class GithubSyncPathMoveReviewTransactionTest {
     private GithubSyncPublicationRepository.ClaimedPublication claimFor(UUID ingestion) {
         return jdbc.query("SELECT i.*,s.id AS source_id FROM github_sync_package_ingestion i JOIN github_source_binding s ON s.namespace_id=i.namespace_id AND s.repository_id=i.repository_id WHERE i.id=?", result -> {
             result.next();
-            return new GithubSyncPublicationRepository.ClaimedPublication(ingestion, result.getObject("publication_token", UUID.class), result.getLong("namespace_id"), "fixture", result.getLong("repository_id"), result.getLong("source_id"), result.getString("skill_path"), "ACTIVE", "NAMESPACE_ONLY", result.getString("object_key"), 1, result.getString("sha256"), result.getString("content_sha256"), null, 1);
+            return new GithubSyncPublicationRepository.ClaimedPublication(ingestion, result.getObject("publication_token", UUID.class), result.getLong("namespace_id"), "fixture", result.getLong("repository_id"), result.getLong("source_id"), result.getString("skill_path"), "ACTIVE", "NAMESPACE_ONLY", result.getString("object_key"), 1, result.getString("sha256"), result.getString("content_sha256"), null, 1, null, null);
         }, ingestion);
     }
     private String status(String table, Object id) {
@@ -203,4 +279,6 @@ class GithubSyncPathMoveReviewTransactionTest {
     }
     private record Fixture(long namespaceId, long repositoryId, long sourceId, UUID taskId,
                            UUID original, UUID moved, long skillId, long versionId, long reviewId) {}
+    private record RegistryFixture(long namespaceId, long sourceId, UUID original,
+                                   long skillId, long versionId, long reviewId) {}
 }

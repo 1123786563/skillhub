@@ -196,6 +196,13 @@ export type GithubSyncRepositoryPathPage = components['schemas']['PageGithubDeep
 export type GithubSyncRepositoryQuery = NonNullable<paths['/api/v1/admin/github-sync/repositories']['get']['parameters']['query']>
 export type GithubPlatformControl = components['schemas']['GithubPlatformControlState']
 export type GithubPlatformControlUpdateInput = components['schemas']['GithubPlatformControlUpdateRequest']
+export type GithubRegistrySource = components['schemas']['RegistrySourceResponse'] & {
+  sourceId: number; baseUrl: string; status: string; scanIntervalMinutes: number; batchPages: number; lastTotal: number
+}
+export type GithubRegistrySourceStatusInput = components['schemas']['RegistrySourceStatusRequest']
+export type GithubRegistryScanProgress = components['schemas']['RegistryScanProgressResponse'] & {
+  sourceId: number; baseUrl: string; status: string; totalPages: number; inProgress: number; completed: number
+}
 export type GithubSyncRunDetail = components['schemas']['GithubSyncRunDetailResponse'] & {
   id: string; kind: string; status: string; createdAt: string; finishedAt?: string | null
   taskCount: number; pathCount: number; nextRetryAt?: string | null
@@ -322,6 +329,24 @@ export const githubSyncAdminApi = {
       body, headers: await ensureCsrfHeaders(),
     })
     return unwrapOpenApiResponse<GithubPlatformControl>(result.data, result.error, result.response)
+  },
+  async registrySources(signal?: AbortSignal): Promise<GithubRegistrySource[]> {
+    const result = await client.GET('/api/v1/admin/github-sync/registry/source', {
+      headers: withRequestHeaders(), signal,
+    })
+    return unwrapOpenApiResponse<GithubRegistrySource[]>(result.data, result.error, result.response)
+  },
+  async updateRegistrySourceStatus(body: GithubRegistrySourceStatusInput): Promise<GithubRegistrySource> {
+    const result = await client.PUT('/api/v1/admin/github-sync/registry/source/status', {
+      body, headers: await ensureCsrfHeaders(),
+    })
+    return unwrapOpenApiResponse<GithubRegistrySource>(result.data, result.error, result.response)
+  },
+  async registryScans(signal?: AbortSignal): Promise<GithubRegistryScanProgress[]> {
+    const result = await client.GET('/api/v1/admin/github-sync/registry/scans', {
+      headers: withRequestHeaders(), signal,
+    })
+    return unwrapOpenApiResponse<GithubRegistryScanProgress[]>(result.data, result.error, result.response)
   },
   async repositories(query: GithubSyncRepositoryQuery, signal?: AbortSignal): Promise<GithubSyncRepositoryPage> {
     const result = await client.GET('/api/v1/admin/github-sync/repositories', {

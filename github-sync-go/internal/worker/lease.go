@@ -56,7 +56,7 @@ func executeLeasedTask(ctx context.Context, control *controlplane.Client,
 	if errors.Is(workErr, context.Canceled) {
 		return workErr
 	}
-	failureReason, retryAt := classifyFailure(workErr, task.SourceID != 0)
+	failureReason, retryAt := classifyFailure(workErr, task)
 	reportContext, reportCancel := context.WithTimeout(ctx, 20*time.Second)
 	defer reportCancel()
 	credentialErr := reportCredentialProblem(reportContext, control, task, workErr)
@@ -186,17 +186,23 @@ func keepLease(ctx context.Context, cancel context.CancelFunc, control *controlp
 	}
 }
 
-func classifyFailure(err error, registeredSource bool) (string, time.Time) {
+func classifyFailure(err error, task *controlplane.ClaimedTask) (string, time.Time) {
 	var upstream *github.APIError
 	if errors.As(err, &upstream) {
 		switch upstream.Code {
 		case "GITHUB_RATE_LIMITED":
 			return "GITHUB_RATE_LIMITED", futureRetry(upstream.RetryAt)
 		case "SOURCE_UNREADABLE":
-			if registeredSource {
+			if task.SourceID != 0 {
 				return "SOURCE_UNREADABLE", time.Time{}
 			}
 		}
+	}
+	// Java's registry fail endpoint accepts only the registry sync reasons, so
+	// every registry abort reports as an upstream outage with Java's short
+	// default backoff.
+	if task.Kind == "REGISTRY_SYNC" {
+		return "UPSTREAM_UNAVAILABLE", time.Time{}
 	}
 	return "RETRYABLE_ACQUISITION", time.Time{}
 }

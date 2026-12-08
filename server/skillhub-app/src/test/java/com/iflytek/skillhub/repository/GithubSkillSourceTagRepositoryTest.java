@@ -156,7 +156,7 @@ class GithubSkillSourceTagRepositoryTest {
                 """, uploadId, admissionId, "github-sync/staging/" + uploadId + ".zip", DIGEST, DIGEST);
         uploadIds.put(skillPath, new UUID[] {admissionId, uploadId});
         GithubPackageReportResult result = uploads.acceptReport(taskId, 1, LEASE_HASH, admissionId, COMMIT,
-                skillPath, uploadId, 12, DIGEST, tag, Instant.now());
+                skillPath, uploadId, 12, DIGEST, tag, null, Instant.now());
         assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.RECEIVED);
         return result.ingestionId();
     }
@@ -164,7 +164,7 @@ class GithubSkillSourceTagRepositoryTest {
     private UUID replay(JdbcGithubSyncUploadRepository uploads, UUID taskId, String skillPath, GithubSourceTag tag) {
         UUID[] ids = uploadIds.get(skillPath);
         GithubPackageReportResult result = uploads.acceptReport(taskId, 1, LEASE_HASH, ids[0], COMMIT,
-                skillPath, ids[1], 12, DIGEST, tag, Instant.now());
+                skillPath, ids[1], 12, DIGEST, tag, null, Instant.now());
         assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.RECEIVED);
         assertThat(jdbc.queryForObject("""
                 SELECT source_tag_json ->> 'status' FROM github_sync_package_ingestion WHERE id = ?

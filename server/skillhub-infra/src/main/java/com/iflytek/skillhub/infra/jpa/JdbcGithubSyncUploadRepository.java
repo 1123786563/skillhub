@@ -3,6 +3,7 @@ package com.iflytek.skillhub.infra.jpa;
 import com.iflytek.skillhub.githubsync.GithubSyncUploadRepository;
 import com.iflytek.skillhub.githubsync.GithubPackageReportResult;
 import com.iflytek.skillhub.githubsync.GithubSourceTag;
+import com.iflytek.skillhub.githubsync.RegistryPackageProvenance;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,6 +17,21 @@ import java.util.UUID;
 
 @Repository
 public class JdbcGithubSyncUploadRepository implements GithubSyncUploadRepository {
+    /**
+     * Delivery-chain lease lookup: the owning task row lives in github_sync_task or, for
+     * REGISTRY_SYNC deliveries, registry_sync_task (V148 relaxed the task_id FKs; existence and
+     * lease ownership are validated here instead).
+     */
+    private static final String LEASED_TASK_JOIN = """
+            JOIN LATERAL (
+                SELECT id, status, lease_generation, lease_token_hash, lease_expires_at
+                FROM github_sync_task WHERE id = admission.task_id
+                UNION ALL
+                SELECT id, status, lease_generation, lease_token_hash, lease_expires_at
+                FROM registry_sync_task WHERE id = admission.task_id
+            ) task ON TRUE
+            """;
+
     private final JdbcTemplate jdbc;
 
     public JdbcGithubSyncUploadRepository(JdbcTemplate jdbc) {
@@ -29,12 +45,12 @@ public class JdbcGithubSyncUploadRepository implements GithubSyncUploadRepositor
             String mode, String ticketHash, long sizeBytes, String sha256, Instant expiresAt, Instant now) {
         Integer valid = jdbc.query("""
                 SELECT 1 FROM github_sync_package_admission admission
-                JOIN github_sync_task task ON task.id = admission.task_id
+                """ + LEASED_TASK_JOIN + """
                 WHERE admission.id = ? AND admission.task_id = ? AND admission.lease_generation = ?
                   AND admission.commit_sha = ? AND admission.skill_path = ? AND admission.status = 'ACTIVE'
                   AND task.status = 'LEASED' AND task.lease_generation = ?
                   AND task.lease_token_hash = ? AND task.lease_expires_at > ?
-                FOR UPDATE OF task, admission
+                FOR UPDATE OF admission
                 """, statement -> {
             statement.setObject(1, admissionId);
             statement.setObject(2, taskId);
@@ -64,7 +80,7 @@ public class JdbcGithubSyncUploadRepository implements GithubSyncUploadRepositor
                 SELECT upload.object_key, upload.size_bytes, upload.sha256
                 FROM github_sync_staged_upload upload
                 JOIN github_sync_package_admission admission ON admission.id = upload.admission_id
-                JOIN github_sync_task task ON task.id = admission.task_id
+                """ + LEASED_TASK_JOIN + """
                 WHERE upload.id = ? AND upload.mode = 'LOCAL_STREAM' AND upload.status = 'ISSUED'
                   AND upload.ticket_hash = ? AND upload.expires_at > ?
                   AND admission.status = 'ACTIVE' AND task.status = 'LEASED'
@@ -92,10 +108,11 @@ public class JdbcGithubSyncUploadRepository implements GithubSyncUploadRepositor
         return jdbc.update("""
                 UPDATE github_sync_staged_upload AS upload
                 SET status = 'UPLOADED', updated_at = ?
-                FROM github_sync_package_admission admission, github_sync_task task
+                FROM github_sync_package_admission admission
+                """ + LEASED_TASK_JOIN + """
                 WHERE upload.id = ? AND upload.status = 'UPLOADING'
                   AND admission.id = upload.admission_id AND admission.status = 'ACTIVE'
-                  AND task.id = admission.task_id AND task.status = 'LEASED'
+                  AND task.status = 'LEASED'
                   AND task.lease_generation = admission.lease_generation AND task.lease_expires_at > ?
                 """, Timestamp.from(now), uploadId, Timestamp.from(now)) == 1;
     }
@@ -118,7 +135,7 @@ public class JdbcGithubSyncUploadRepository implements GithubSyncUploadRepositor
                 WITH picked AS (
                     SELECT upload.id FROM github_sync_staged_upload upload
                     JOIN github_sync_package_admission admission ON admission.id = upload.admission_id
-                    JOIN github_sync_task task ON task.id = admission.task_id
+                    """ + LEASED_TASK_JOIN + """
                     WHERE upload.status IN ('ISSUED', 'UPLOADING', 'UPLOADED', 'FAILED', 'DELETING')
                       AND (upload.mode = 'LOCAL_STREAM' OR upload.expires_at < ?)
                       AND (
@@ -167,7 +184,8 @@ public class JdbcGithubSyncUploadRepository implements GithubSyncUploadRepositor
     @Transactional
     public GithubPackageReportResult acceptReport(UUID taskId, long generation, String leaseTokenHash,
             UUID admissionId, String commitSha, String skillPath, UUID uploadId,
-            long sizeBytes, String sha256, GithubSourceTag sourceTag, Instant now) {
+            long sizeBytes, String sha256, GithubSourceTag sourceTag,
+            RegistryPackageProvenance registryProvenance, Instant now) {
         GithubPackageReportResult checked = readReport(taskId, generation, leaseTokenHash,
                 admissionId, commitSha, skillPath, uploadId, sizeBytes, sha256, now, true);
         if (checked.status() != GithubPackageReportResult.Status.READY_TO_CHECK_OBJECT) {
@@ -187,18 +205,24 @@ public class JdbcGithubSyncUploadRepository implements GithubSyncUploadRepositor
         jdbc.update("""
                 INSERT INTO github_sync_package_ingestion
                     (id, task_id, admission_id, upload_id, namespace_id, repository_id,
-                     commit_sha, skill_path, object_key, size_bytes, sha256, source_tag_json)
+                     commit_sha, skill_path, object_key, size_bytes, sha256, source_tag_json,
+                     registry_namespace, registry_slug, registry_version, upstream_download_url)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                         CASE WHEN ? THEN jsonb_strip_nulls(jsonb_build_object(
                             'schemaVersion', ?::integer, 'status', ?::text, 'tag', ?::text,
                             'tagCommitSha', ?::text, 'commitsAfterTag', ?::integer,
-                            'reason', ?::text)) END)
+                            'reason', ?::text)) END,
+                        ?, ?, ?, ?)
                 """, ingestionId, taskId, admissionId, uploadId, coordinate.namespaceId(),
                 coordinate.repositoryId(), commitSha, skillPath, checked.objectKey(), sizeBytes, sha256,
                 recorded, GithubSourceTag.SCHEMA_VERSION,
                 recorded ? sourceTag.status() : null, recorded ? sourceTag.tag() : null,
                 recorded ? sourceTag.tagCommitSha() : null, recorded ? sourceTag.commitsAfterTag() : null,
-                recorded ? sourceTag.reason() : null);
+                recorded ? sourceTag.reason() : null,
+                registryProvenance == null ? null : registryProvenance.registryNamespace(),
+                registryProvenance == null ? null : registryProvenance.registrySlug(),
+                registryProvenance == null ? null : registryProvenance.registryVersion(),
+                registryProvenance == null ? null : registryProvenance.upstreamDownloadUrl());
         jdbc.update("""
                 UPDATE github_sync_package_admission SET status = 'ACCEPTED', updated_at = ? WHERE id = ?
                 """, Timestamp.from(now), admissionId);
@@ -227,7 +251,7 @@ public class JdbcGithubSyncUploadRepository implements GithubSyncUploadRepositor
                        ingestion.id AS ingestion_id, ingestion.size_bytes AS ingestion_size,
                        ingestion.sha256 AS ingestion_sha256
                 FROM github_sync_package_admission admission
-                JOIN github_sync_task task ON task.id = admission.task_id
+                """ + LEASED_TASK_JOIN + """
                 JOIN github_sync_staged_upload upload ON upload.admission_id = admission.id
                 LEFT JOIN github_sync_package_ingestion ingestion
                   ON ingestion.task_id = task.id AND ingestion.commit_sha = admission.commit_sha
@@ -236,7 +260,7 @@ public class JdbcGithubSyncUploadRepository implements GithubSyncUploadRepositor
                   AND admission.commit_sha = ? AND admission.skill_path = ? AND upload.id = ?
                   AND task.status = 'LEASED' AND task.lease_generation = ?
                   AND task.lease_token_hash = ? AND task.lease_expires_at > ?
-                """ + (lock ? " FOR UPDATE OF task, admission, upload" : "");
+                """ + (lock ? " FOR UPDATE OF admission, upload" : "");
         ReportRow row = jdbc.query(sql, statement -> {
             statement.setObject(1, admissionId);
             statement.setObject(2, taskId);
