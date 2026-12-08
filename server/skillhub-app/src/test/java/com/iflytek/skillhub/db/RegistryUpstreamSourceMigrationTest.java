@@ -97,6 +97,27 @@ class RegistryUpstreamSourceMigrationTest {
                 "SELECT last_total FROM registry_source", Integer.class)).isZero();
     }
 
+    @Test
+    void seedsTheSkillhubCnSourcePausedWithV147Defaults() {
+        var fixture = beforeRegistryMigration("registry_source_seed");
+
+        migrate(fixture.source(), fixture.schema(), "150");
+
+        // Exactly one production enablement path: the seeded row starts PAUSED so no
+        // collection begins until an administrator enables it.
+        assertThat(fixture.jdbc().queryForList(
+                "SELECT base_url FROM registry_source", String.class))
+                .containsExactly("https://api.skillhub.cn");
+        assertThat(fixture.jdbc().queryForMap("""
+                SELECT status, scan_interval_minutes, batch_pages, last_total
+                FROM registry_source WHERE base_url = 'https://api.skillhub.cn'
+                """))
+                .containsEntry("status", "PAUSED")
+                .containsEntry("scan_interval_minutes", 1440)
+                .containsEntry("batch_pages", 50)
+                .containsEntry("last_total", 0);
+    }
+
     private Fixture beforeRegistryMigration(String schema) {
         var admin = new JdbcTemplate(new DriverManagerDataSource(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
