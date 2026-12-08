@@ -79,7 +79,7 @@ public class GithubSyncUploadController {
         GithubPackageReportResult result = uploads.report(taskId, request.lease().generation(),
                 request.lease().token(), request.admissionId(), request.commitSha(),
                 request.skillPath(), request.uploadId(), request.sizeBytes(), request.sha256(),
-                request.sourceTag());
+                request.sourceTag(), request.sourceVersion());
         return switch (result.status()) {
             case RECEIVED -> ResponseEntity.accepted().body(new PackageReportResponse(result.ingestionId(), "RECEIVED"));
             case LEASE_STALE -> ResponseEntity.status(409)
@@ -100,6 +100,6 @@ public class GithubSyncUploadController {
             UUID admissionId, String commitSha, String skillPath, long sizeBytes, String sha256) {}
     public record PackageReportRequest(GithubSyncInternalController.LeaseProof lease,
             UUID admissionId, String commitSha, String skillPath, UUID uploadId,
-            long sizeBytes, String sha256, JsonNode sourceTag) {}
+            long sizeBytes, String sha256, JsonNode sourceTag, String sourceVersion) {}
     public record PackageReportResponse(UUID ingestionId, String status) {}
 }

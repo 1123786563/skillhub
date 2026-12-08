@@ -19,7 +19,11 @@ import com.iflytek.skillhub.githubsync.GithubRepositoryMetadataResult;
 import com.iflytek.skillhub.githubsync.GithubSyncFailureReason;
 import com.iflytek.skillhub.githubsync.GithubSyncTaskKind;
 import com.iflytek.skillhub.githubsync.GithubSyncTaskLease;
+import com.iflytek.skillhub.githubsync.RegistrySkillPayload;
+import com.iflytek.skillhub.githubsync.RegistrySyncLeaseService;
+import com.iflytek.skillhub.githubsync.RegistrySyncTask;
 import com.iflytek.skillhub.service.GithubCredentialLeaseAppService;
+import com.iflytek.skillhub.service.RegistrySyncLeaseAppService;
 import io.swagger.v3.oas.annotations.Hidden;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.CacheControl;
@@ -42,6 +46,8 @@ public class GithubSyncInternalController {
     private final ObjectMapper objectMapper;
     private final SkillPublishProperties publishProperties;
     private final GithubOfficialLifecycleRepository official;
+    private final RegistrySyncLeaseAppService registryClaims;
+    private final RegistrySyncLeaseService registryLeases;
 
     public GithubSyncInternalController(GithubSyncLeaseService leases,
                                         GithubCredentialLeaseAppService credentialLeases,
@@ -50,17 +56,29 @@ public class GithubSyncInternalController {
         this(leases, credentialLeases, objectMapper, publishProperties, null);
     }
 
-    @Autowired
     public GithubSyncInternalController(GithubSyncLeaseService leases,
                                         GithubCredentialLeaseAppService credentialLeases,
                                         ObjectMapper objectMapper,
                                         SkillPublishProperties publishProperties,
                                         GithubOfficialLifecycleRepository official) {
+        this(leases, credentialLeases, objectMapper, publishProperties, official, null, null);
+    }
+
+    @Autowired
+    public GithubSyncInternalController(GithubSyncLeaseService leases,
+                                        GithubCredentialLeaseAppService credentialLeases,
+                                        ObjectMapper objectMapper,
+                                        SkillPublishProperties publishProperties,
+                                        GithubOfficialLifecycleRepository official,
+                                        RegistrySyncLeaseAppService registryClaims,
+                                        RegistrySyncLeaseService registryLeases) {
         this.official = official;
         this.leases = leases;
         this.credentialLeases = credentialLeases;
         this.objectMapper = objectMapper;
         this.publishProperties = publishProperties;
+        this.registryClaims = registryClaims;
+        this.registryLeases = registryLeases;
     }
 
     @PostMapping("/claim")
@@ -71,6 +89,15 @@ public class GithubSyncInternalController {
         if (request.protocolMajor() != 1) {
             return ResponseEntity.status(426)
                     .body(new ApiError("PROTOCOL_UNSUPPORTED", "Unsupported protocol major"));
+        }
+        if (request.kind() == GithubSyncTaskKind.REGISTRY_SYNC) {
+            var claimed = registryClaims == null
+                    ? java.util.Optional.<RegistrySyncLeaseService.Leased>empty()
+                    : registryClaims.claim(request.workerId(), request.capabilities());
+            return claimed
+                    .<ResponseEntity<?>>map(leased -> ResponseEntity.ok()
+                            .cacheControl(CacheControl.noStore()).body(toRegistryResponse(leased)))
+                    .orElseGet(() -> ResponseEntity.noContent().build());
         }
         var claimed = request.capabilities() == null || request.capabilities().isEmpty()
                 ? credentialLeases.claim(request.kind(), request.workerId())
@@ -86,10 +113,46 @@ public class GithubSyncInternalController {
         if (request.lease() == null) {
             throw new IllegalArgumentException("lease is required");
         }
-        return leases.renew(taskId, request.lease().generation(), request.lease().token())
-                .<ResponseEntity<?>>map(expiresAt -> ResponseEntity.ok(new RenewResponse(expiresAt)))
+        if (isRegistryTask(taskId)) {
+            return renewResponse(registryLeases.renew(taskId, request.lease().generation(),
+                    request.lease().token()));
+        }
+        return renewResponse(leases.renew(taskId, request.lease().generation(), request.lease().token()));
+    }
+
+    private ResponseEntity<?> renewResponse(java.util.Optional<Instant> expiresAt) {
+        return expiresAt
+                .<ResponseEntity<?>>map(value -> ResponseEntity.ok(new RenewResponse(value)))
                 .orElseGet(() -> ResponseEntity.status(409)
                         .body(new ApiError("LEASE_STALE", "Lease is no longer current")));
+    }
+
+    @PostMapping("/{taskId}/registry-skill-check")
+    public ResponseEntity<?> registrySkillCheck(@PathVariable UUID taskId,
+                                                @RequestBody RegistrySkillCheckRequest request) {
+        if (request.lease() == null) {
+            throw new IllegalArgumentException("lease is required");
+        }
+        return registryLeases.checkSkill(taskId, request.lease().generation(), request.lease().token(),
+                        request.registrySkill() == null ? new RegistrySkillPayload(null, null, null, null, null, null, null, null, null) : request.registrySkill())
+                .<ResponseEntity<?>>map(result -> ResponseEntity.ok(
+                        new RegistrySkillCheckResponse(result.skip(), result.changed())))
+                .orElseGet(() -> staleLease());
+    }
+
+    @PostMapping("/{taskId}/registry-cursor")
+    public ResponseEntity<?> registryCursor(@PathVariable UUID taskId,
+                                            @RequestBody RegistryCursorRequest request) {
+        if (request.lease() == null || request.cursorPage() == null) {
+            throw new IllegalArgumentException("lease and cursorPage are required");
+        }
+        return registryLeases.updateCursor(taskId, request.lease().generation(), request.lease().token(),
+                        request.cursorPage())
+                ? ResponseEntity.noContent().build() : staleLease();
+    }
+
+    private boolean isRegistryTask(UUID taskId) {
+        return registryLeases != null && registryLeases.owns(taskId);
     }
 
     @PostMapping("/{taskId}/repository-metadata")
@@ -223,6 +286,9 @@ public class GithubSyncInternalController {
         if (request.lease() == null) {
             throw new IllegalArgumentException("lease is required");
         }
+        if (isRegistryTask(taskId)) {
+            return completeRegistry(taskId, request);
+        }
         if ("HEAD_ONLY".equals(request.coverage())) {
             if (request.pathResults() != null || request.incompleteSubtrees() != null
                     || request.pathCheckpoint() != null || request.discoveryCheckpoint() != null
@@ -282,6 +348,29 @@ public class GithubSyncInternalController {
         return unsupportedCoverage();
     }
 
+    /** REGISTRY_SYNC completion: {@code pathCheckpoint} carries the last finished page number. */
+    private ResponseEntity<?> completeRegistry(UUID taskId, CompleteRequest request) {
+        boolean complete = "COMPLETE".equals(request.coverage());
+        if (!complete && !"INCOMPLETE".equals(request.coverage())) {
+            return unsupportedCoverage();
+        }
+        if (request.observedCommitSha() != null || request.pathResults() != null
+                || request.incompleteSubtrees() != null || request.discoveryCheckpoint() != null
+                || request.deferralReason() != null || request.githubQuota() != null
+                || request.retryAt() != null && complete) {
+            return unsupportedCoverage();
+        }
+        if (request.pathCheckpoint() == null || !request.pathCheckpoint().matches("[0-9]{1,9}")
+                || request.pathCheckpoint().startsWith("0")) {
+            throw new IllegalArgumentException("pathCheckpoint must be the finished page number");
+        }
+        int lastPage = Integer.parseInt(request.pathCheckpoint());
+        return registryLeases.complete(taskId, request.lease().generation(), request.lease().token(),
+                        lastPage, complete, request.retryAt())
+                ? ResponseEntity.ok(new CompleteResponse(complete ? "ACQUISITION_COMPLETE" : "RETRY_WAIT"))
+                : staleLease();
+    }
+
     private ResponseEntity<ApiError> staleLease() {
         return ResponseEntity.status(409)
                 .body(new ApiError("LEASE_STALE", "Lease is no longer current"));
@@ -296,6 +385,16 @@ public class GithubSyncInternalController {
     public ResponseEntity<?> fail(@PathVariable UUID taskId, @RequestBody FailRequest request) {
         if (request.lease() == null || request.reason() == null) {
             throw new IllegalArgumentException("lease and reason are required");
+        }
+        if (isRegistryTask(taskId)) {
+            if (request.githubQuota() != null) {
+                throw new IllegalArgumentException("registry failures do not carry a GitHub quota");
+            }
+            return registryLeases.fail(taskId, request.lease().generation(), request.lease().token(),
+                            request.reason(), request.retryAt())
+                    .<ResponseEntity<?>>map(retryAt -> ResponseEntity.ok(new FailResponse("RETRY_WAIT", retryAt)))
+                    .orElseGet(() -> ResponseEntity.status(409)
+                            .body(new ApiError("LEASE_STALE", "Lease is no longer current")));
         }
         return leases.fail(taskId, request.lease().generation(), request.lease().token(),
                         request.reason(), request.detail(), request.githubQuota() == null ? null
@@ -359,8 +458,22 @@ public class GithubSyncInternalController {
                         claimed.credential().credentialId(), claimed.credential().token()),
                 publishProperties.getMaxPackageSize(), publishProperties.getMaxSingleFileSize(),
                 publishProperties.getMaxFileCount(), publishProperties.getMaxPackageSize(),
-                official ? snapshot : null,
+                official ? snapshot : null, null,
                 task.requiredCapabilities().isEmpty() ? null : task.requiredCapabilities(), task.platformControlVersion());
+    }
+
+    private ClaimedTaskResponse toRegistryResponse(RegistrySyncLeaseService.Leased leased) {
+        RegistrySyncTask task = leased.task();
+        return new ClaimedTaskResponse(
+                task.taskId(), null, GithubSyncTaskKind.REGISTRY_SYNC.name(), null, null, task.sourceId(),
+                new LeaseProof(task.leaseGeneration(), leased.token()), task.leaseExpiresAt(),
+                null, null, null,
+                publishProperties.getMaxPackageSize(), publishProperties.getMaxSingleFileSize(),
+                publishProperties.getMaxFileCount(), publishProperties.getMaxPackageSize(),
+                null, new RegistryTaskResponse(task.baseUrl(), task.pageFrom(), task.pageTo(),
+                        task.pageSize(), task.cursorPage()),
+                task.requiredCapabilities().isEmpty() ? null : task.requiredCapabilities(),
+                task.platformControlVersion());
     }
 
     public record ClaimRequest(String workerId, Integer protocolMajor, GithubSyncTaskKind kind,
@@ -411,20 +524,27 @@ public class GithubSyncInternalController {
     public record FailResponse(String status, Instant retryAt) {}
     public record ApiError(String code, String message) {}
     public record CredentialResponse(UUID credentialId, String token) {}
+    public record RegistrySkillCheckRequest(LeaseProof lease, RegistrySkillPayload registrySkill) {}
+    public record RegistrySkillCheckResponse(boolean registrySkip, boolean baselineChanged) {}
+    public record RegistryCursorRequest(LeaseProof lease, Integer cursorPage) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record RegistryTaskResponse(String baseUrl, Integer pageFrom, Integer pageTo,
+                                       Integer pageSize, Integer cursorPage) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ClaimedTaskResponse(
-            UUID taskId, UUID runId, String kind, String mode, long namespaceId, Long sourceId,
+            UUID taskId, UUID runId, String kind, String mode, Long namespaceId, Long sourceId,
             LeaseProof lease, Instant leaseExpiresAt, JsonNode discovery, JsonNode repository,
             CredentialResponse credential,
             long maxPackageBytes, long maxSingleFileBytes, int maxFilesPerPackage,
-            long maxUploadBytes, JsonNode officialDiscovery, List<String> requiredCapabilities, Long platformControlVersion) {
+            long maxUploadBytes, JsonNode officialDiscovery, RegistryTaskResponse registry,
+            List<String> requiredCapabilities, Long platformControlVersion) {
         public ClaimedTaskResponse(UUID taskId, UUID runId, String kind, String mode, long namespaceId,
                 Long sourceId, LeaseProof lease, Instant leaseExpiresAt, JsonNode discovery,
                 JsonNode repository, CredentialResponse credential, long maxPackageBytes,
                 long maxSingleFileBytes, int maxFilesPerPackage, long maxUploadBytes) {
             this(taskId, runId, kind, mode, namespaceId, sourceId, lease, leaseExpiresAt, discovery,
                     repository, credential, maxPackageBytes, maxSingleFileBytes, maxFilesPerPackage,
-                    maxUploadBytes, null, null, null);
+                    maxUploadBytes, null, null, null, null);
         }
     }
 }

@@ -11,21 +11,29 @@ public interface RegistrySyncTaskRepository {
     Optional<RegistrySyncTask> claim(GithubSyncTaskKind kind, String workerId, String leaseTokenHash,
                                      Instant now, Instant expiresAt, String[] capabilities);
 
-    Optional<Instant> renew(UUID taskId, long leaseGeneration, Instant now, Instant expiresAt);
+    Optional<Instant> renew(UUID taskId, long leaseGeneration, String leaseTokenHash,
+                            Instant now, Instant expiresAt);
+
+    /** @return whether a live lease matches this proof; read-only guard for non-mutating endpoints */
+    boolean verifyLease(UUID taskId, long leaseGeneration, String leaseTokenHash, Instant now);
 
     /** @return whether the live lease accepted the new cursor page */
-    boolean updateCursor(UUID taskId, long leaseGeneration, int cursorPage);
+    boolean updateCursor(UUID taskId, long leaseGeneration, String leaseTokenHash,
+                         int cursorPage, Instant now);
 
     /**
      * Finishes a batch: {@code complete} terminalizes the task, otherwise the task returns to
-     * RETRY_WAIT claimable immediately for a resume from its cursor.
+     * RETRY_WAIT gated by {@code retryAt} (never null on an incomplete batch, or the task would
+     * be re-claimed in a hot loop).
      *
      * @return whether the live lease accepted the completion
      */
-    boolean complete(UUID taskId, long leaseGeneration, int lastPage, boolean complete);
+    boolean complete(UUID taskId, long leaseGeneration, String leaseTokenHash, int lastPage,
+                     boolean complete, Instant retryAt, Instant now);
 
     /** @return the persisted retry time, or empty when the lease was stale */
-    Optional<Instant> fail(UUID taskId, long leaseGeneration, String reason, Instant retryAt);
+    Optional<Instant> fail(UUID taskId, long leaseGeneration, String leaseTokenHash,
+                           String reason, Instant retryAt, Instant now);
 
     int countInProgress(long sourceId);
 

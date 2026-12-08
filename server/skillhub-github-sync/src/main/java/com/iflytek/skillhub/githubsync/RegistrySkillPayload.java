@@ -11,7 +11,8 @@ public record RegistrySkillPayload(
         String descriptionZh,
         String version,
         String category,
-        List<String> tags) {
+        List<String> tags,
+        String raw) {
 
     public RegistrySkillPayload {
         tags = tags == null ? List.of() : List.copyOf(tags);

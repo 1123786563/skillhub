@@ -76,4 +76,25 @@ public class JdbcRegistrySkillRepository implements RegistrySkillRepository {
                 sourceId, upstreamNamespace, slug);
         return found.stream().findFirst();
     }
+
+    @Override
+    public Optional<RegistrySkill> findNewestBySourceAndSlug(long sourceId, String slug) {
+        List<RegistrySkill> found = jdbc.query("""
+                SELECT id, source_id, upstream_namespace, slug, stable_digest,
+                       first_seen_at, last_seen_at
+                FROM registry_skill
+                WHERE source_id = ? AND slug = ?
+                ORDER BY last_seen_at DESC, id DESC
+                LIMIT 1
+                """, (result, row) -> new RegistrySkill(
+                result.getLong("id"),
+                result.getLong("source_id"),
+                result.getString("upstream_namespace"),
+                result.getString("slug"),
+                result.getString("stable_digest"),
+                result.getTimestamp("first_seen_at").toInstant(),
+                result.getTimestamp("last_seen_at").toInstant()),
+                sourceId, slug);
+        return found.stream().findFirst();
+    }
 }

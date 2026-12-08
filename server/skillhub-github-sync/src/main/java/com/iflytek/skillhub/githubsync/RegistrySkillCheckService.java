@@ -47,8 +47,19 @@ public class RegistrySkillCheckService {
         return new CheckResult(true, false);
     }
 
-    /** The wire payload is the closest raw snapshot Java ever sees; upstream churn fields never arrive. */
+    /**
+     * The verbatim upstream record is the true provenance; the mapped payload is only the fallback
+     * snapshot when the worker did not send one. Upstream churn fields never arrive either way.
+     */
     private String rawJson(RegistrySkillPayload payload) {
+        if (payload.raw() != null) {
+            try {
+                RAW_JSON.readTree(payload.raw());
+            } catch (JsonProcessingException exception) {
+                throw new IllegalArgumentException("registry skill raw must be a JSON object", exception);
+            }
+            return payload.raw();
+        }
         try {
             return RAW_JSON.writeValueAsString(payload);
         } catch (JsonProcessingException exception) {

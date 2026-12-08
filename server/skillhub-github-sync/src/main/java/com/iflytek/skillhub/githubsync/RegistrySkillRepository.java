@@ -10,4 +10,7 @@ public interface RegistrySkillRepository {
     void touch(long id, Instant now);
 
     Optional<RegistrySkill> findByIdentity(long sourceId, String upstreamNamespace, String slug);
+
+    /** @return the most recently seen baseline row for a slug, resolving its upstream namespace */
+    Optional<RegistrySkill> findNewestBySourceAndSlug(long sourceId, String slug);
 }

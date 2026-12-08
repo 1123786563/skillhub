@@ -64,32 +64,43 @@ public class JdbcRegistrySyncTaskRepository implements RegistrySyncTaskRepositor
     private static final String RENEW_SQL = """
             UPDATE registry_sync_task
             SET lease_expires_at = ?, updated_at = ?
-            WHERE id = ? AND status = 'LEASED' AND lease_generation = ? AND lease_expires_at > ?
+            WHERE id = ? AND status = 'LEASED' AND lease_generation = ? AND lease_token_hash = ?
+                  AND lease_expires_at > ?
             RETURNING lease_expires_at
+            """;
+
+    private static final String VERIFY_LEASE_SQL = """
+            SELECT 1 FROM registry_sync_task
+            WHERE id = ? AND status = 'LEASED' AND lease_generation = ? AND lease_token_hash = ?
+              AND lease_expires_at > ?
             """;
 
     private static final String UPDATE_CURSOR_SQL = """
             UPDATE registry_sync_task
-            SET cursor_page = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND status = 'LEASED' AND lease_generation = ? AND lease_expires_at > clock_timestamp()
+            SET cursor_page = ?, updated_at = ?
+            WHERE id = ? AND status = 'LEASED' AND lease_generation = ? AND lease_token_hash = ?
+                  AND lease_expires_at > ?
             """;
 
     private static final String COMPLETE_SQL = """
             UPDATE registry_sync_task
             SET cursor_page = ?,
-                status = CASE WHEN ? THEN 'ACQUISITION_COMPLETE' ELSE 'RETRY_WAIT' END,
-                retry_at = NULL, failure_reason = NULL,
+                status = CASE WHEN ?::boolean THEN 'ACQUISITION_COMPLETE' ELSE 'RETRY_WAIT' END,
+                retry_at = CASE WHEN ?::boolean THEN NULL ELSE ?::timestamptz END,
+                failure_reason = NULL,
                 lease_token_hash = NULL, lease_expires_at = NULL, worker_id = NULL,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND status = 'LEASED' AND lease_generation = ? AND lease_expires_at > clock_timestamp()
+                updated_at = ?
+            WHERE id = ? AND status = 'LEASED' AND lease_generation = ? AND lease_token_hash = ?
+                  AND lease_expires_at > ?
             """;
 
     private static final String FAIL_SQL = """
             UPDATE registry_sync_task
             SET status = 'RETRY_WAIT', failure_reason = ?, retry_at = ?,
                 lease_token_hash = NULL, lease_expires_at = NULL, worker_id = NULL,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND status = 'LEASED' AND lease_generation = ? AND lease_expires_at > clock_timestamp()
+                updated_at = ?
+            WHERE id = ? AND status = 'LEASED' AND lease_generation = ? AND lease_token_hash = ?
+                  AND lease_expires_at > ?
             RETURNING retry_at
             """;
 
@@ -119,14 +130,16 @@ public class JdbcRegistrySyncTaskRepository implements RegistrySyncTaskRepositor
     }
 
     @Override
-    public Optional<Instant> renew(UUID taskId, long leaseGeneration, Instant now, Instant expiresAt) {
+    public Optional<Instant> renew(UUID taskId, long leaseGeneration, String leaseTokenHash,
+                                   Instant now, Instant expiresAt) {
         return jdbc.query(connection -> {
             var statement = connection.prepareStatement(RENEW_SQL);
             statement.setTimestamp(1, Timestamp.from(expiresAt));
             statement.setTimestamp(2, Timestamp.from(now));
             statement.setObject(3, taskId);
             statement.setLong(4, leaseGeneration);
-            statement.setTimestamp(5, Timestamp.from(now));
+            statement.setString(5, leaseTokenHash);
+            statement.setTimestamp(6, Timestamp.from(now));
             return statement;
         }, result -> result.next()
                 ? Optional.of(result.getTimestamp("lease_expires_at").toInstant())
@@ -134,23 +147,39 @@ public class JdbcRegistrySyncTaskRepository implements RegistrySyncTaskRepositor
     }
 
     @Override
-    public boolean updateCursor(UUID taskId, long leaseGeneration, int cursorPage) {
-        return jdbc.update(UPDATE_CURSOR_SQL, cursorPage, taskId, leaseGeneration) == 1;
+    public boolean verifyLease(UUID taskId, long leaseGeneration, String leaseTokenHash, Instant now) {
+        Boolean present = jdbc.query(VERIFY_LEASE_SQL,
+                (org.springframework.jdbc.core.ResultSetExtractor<Boolean>) result -> result.next(),
+                taskId, leaseGeneration, leaseTokenHash, Timestamp.from(now));
+        return Boolean.TRUE.equals(present);
     }
 
     @Override
-    public boolean complete(UUID taskId, long leaseGeneration, int lastPage, boolean complete) {
-        return jdbc.update(COMPLETE_SQL, lastPage, complete, taskId, leaseGeneration) == 1;
+    public boolean updateCursor(UUID taskId, long leaseGeneration, String leaseTokenHash,
+                                int cursorPage, Instant now) {
+        return jdbc.update(UPDATE_CURSOR_SQL, cursorPage, Timestamp.from(now), taskId,
+                leaseGeneration, leaseTokenHash, Timestamp.from(now)) == 1;
     }
 
     @Override
-    public Optional<Instant> fail(UUID taskId, long leaseGeneration, String reason, Instant retryAt) {
+    public boolean complete(UUID taskId, long leaseGeneration, String leaseTokenHash, int lastPage,
+                            boolean complete, Instant retryAt, Instant now) {
+        return jdbc.update(COMPLETE_SQL, lastPage, complete, complete, Timestamp.from(retryAt),
+                Timestamp.from(now), taskId, leaseGeneration, leaseTokenHash, Timestamp.from(now)) == 1;
+    }
+
+    @Override
+    public Optional<Instant> fail(UUID taskId, long leaseGeneration, String leaseTokenHash,
+                                  String reason, Instant retryAt, Instant now) {
         return jdbc.query(connection -> {
             var statement = connection.prepareStatement(FAIL_SQL);
             statement.setString(1, reason);
             statement.setTimestamp(2, Timestamp.from(retryAt));
-            statement.setObject(3, taskId);
-            statement.setLong(4, leaseGeneration);
+            statement.setTimestamp(3, Timestamp.from(now));
+            statement.setObject(4, taskId);
+            statement.setLong(5, leaseGeneration);
+            statement.setString(6, leaseTokenHash);
+            statement.setTimestamp(7, Timestamp.from(now));
             return statement;
         }, result -> result.next()
                 ? Optional.of(result.getTimestamp("retry_at").toInstant())

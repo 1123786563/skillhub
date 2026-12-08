@@ -107,12 +107,12 @@ class GithubSyncUploadAppServiceTest {
 
         assertThatThrownBy(() -> service(new SkillPublishProperties()).report(
                 UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(), COMMIT, "skills/demo",
-                uploadId, 12, DIGEST, null))
+                uploadId, 12, DIGEST, null, null))
                 .isInstanceOf(StorageAccessException.class)
                 .hasMessageNotContaining(marker)
                 .hasNoCause();
         verify(uploads, never()).acceptReport(any(), anyLong(), any(), any(), any(),
-                any(), any(), anyLong(), any(), any(), any());
+                any(), any(), anyLong(), any(), any(), any(), any());
     }
 
     @Test
@@ -169,13 +169,13 @@ class GithubSyncUploadAppServiceTest {
         when(uploads.failUpload(eq(uploadId), any())).thenReturn(true);
 
         var result = service(policy).report(UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(),
-                COMMIT, "skills/demo", uploadId, 12, DIGEST, null);
+                COMMIT, "skills/demo", uploadId, 12, DIGEST, null, null);
 
         assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.TOO_LARGE);
         verify(uploads).failUpload(eq(uploadId), any(Instant.class));
         verify(storage).deleteObject(OBJECT_KEY);
         verify(uploads, never()).acceptReport(any(), anyLong(), any(), any(), any(),
-                any(), any(), anyLong(), any(), any(), any());
+                any(), any(), anyLong(), any(), any(), any(), any());
     }
 
     @Test
@@ -189,19 +189,19 @@ class GithubSyncUploadAppServiceTest {
         when(storage.getMetadata(OBJECT_KEY)).thenReturn(new ObjectMetadata(12, "application/zip", Instant.now()));
         UUID ingestionId = UUID.randomUUID();
         when(uploads.acceptReport(any(), eq(1L), any(), any(), eq(COMMIT), eq("skills/demo"),
-                eq(uploadId), eq(12L), eq(DIGEST), any(), any()))
+                eq(uploadId), eq(12L), eq(DIGEST), any(), any(), any()))
                 .thenReturn(new GithubPackageReportResult(GithubPackageReportResult.Status.RECEIVED, ingestionId, null));
 
         var result = service(new SkillPublishProperties()).report(UUID.randomUUID(), 1, TOKEN,
                 UUID.randomUUID(), COMMIT, "skills/demo", uploadId, 12, DIGEST,
                 new ObjectMapper().readTree("""
                         {"status":"AFTER_TAG","tag":"v1.3.2 extra","tagCommitSha":"%s","commitsAfterTag":3}
-                        """.formatted("d".repeat(40))));
+                        """.formatted("d".repeat(40))), null);
 
         assertThat(result.ingestionId()).isEqualTo(ingestionId);
         verify(uploads).acceptReport(any(), eq(1L), any(), any(), eq(COMMIT), eq("skills/demo"),
                 eq(uploadId), eq(12L), eq(DIGEST),
-                eq(new GithubSourceTag("UNKNOWN", null, null, null, "INVALID_REPORT")), any());
+                eq(new GithubSourceTag("UNKNOWN", null, null, null, "INVALID_REPORT")), any(), any());
     }
 
     @Test
@@ -237,7 +237,7 @@ class GithubSyncUploadAppServiceTest {
                 new ObjectMetadata(12, "application/zip", Instant.now()));
 
         var result = service(policy).report(UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(),
-                COMMIT, "skills/demo", uploadId, 8, DIGEST, null);
+                COMMIT, "skills/demo", uploadId, 8, DIGEST, null, null);
 
         assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.TOO_LARGE);
         verify(uploads).failUpload(eq(uploadId), any(Instant.class));
@@ -256,7 +256,7 @@ class GithubSyncUploadAppServiceTest {
                         GithubPackageReportResult.Status.RECEIVED, ingestionId, null));
 
         var result = service(policy).report(UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(),
-                COMMIT, "skills/demo", uploadId, 12, DIGEST, null);
+                COMMIT, "skills/demo", uploadId, 12, DIGEST, null, null);
 
         assertThat(result.ingestionId()).isEqualTo(ingestionId);
         verifyNoInteractions(storage);
@@ -276,7 +276,7 @@ class GithubSyncUploadAppServiceTest {
                 .when(storage).deleteObject(OBJECT_KEY);
 
         var result = service(policy).report(UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(),
-                COMMIT, "skills/demo", uploadId, 12, DIGEST, null);
+                COMMIT, "skills/demo", uploadId, 12, DIGEST, null, null);
 
         assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.TOO_LARGE);
         verify(uploads).failUpload(eq(uploadId), any(Instant.class));
@@ -293,7 +293,7 @@ class GithubSyncUploadAppServiceTest {
                         GithubPackageReportResult.Status.READY_TO_CHECK_OBJECT, null, OBJECT_KEY));
 
         var result = service(policy).report(UUID.randomUUID(), 1, TOKEN, UUID.randomUUID(),
-                COMMIT, "skills/demo", uploadId, 12, DIGEST, null);
+                COMMIT, "skills/demo", uploadId, 12, DIGEST, null, null);
 
         assertThat(result.status()).isEqualTo(GithubPackageReportResult.Status.TOO_LARGE);
         verify(uploads).failUpload(eq(uploadId), any(Instant.class));

@@ -24,7 +24,7 @@ class RegistrySkillCheckServiceTest {
     void admitSkillWithoutVersion() {
         RegistrySkillPayload payload = new RegistrySkillPayload("@skillhub-cn", "pdf-extract",
                 "PDF Extract", "Extract pages from PDF files", null, null, "productivity",
-                List.of("pdf", "documents", "pdf"));
+                List.of("pdf", "documents", "pdf"), null);
 
         RegistrySkillCheckService.CheckResult first = service.check(TASK_ID, payload);
         assertThat(first.skip()).as("a skill missing from the baseline is admitted").isFalse();
@@ -40,7 +40,7 @@ class RegistrySkillCheckServiceTest {
 
         RegistrySkillCheckService.CheckResult third = service.check(TASK_ID, new RegistrySkillPayload(
                 "@skillhub-cn", "pdf-extract", "PDF Extract", "Extract pages from PDF files",
-                null, "2.0.0", "productivity", List.of("pdf", "documents")));
+                null, "2.0.0", "productivity", List.of("pdf", "documents"), null));
         assertThat(third.skip()).as("a version change re-admits the skill").isFalse();
         assertThat(third.changed()).isTrue();
         assertThat(skills.touchCount).isEqualTo(1);
@@ -49,15 +49,15 @@ class RegistrySkillCheckServiceTest {
     @Test
     void unknownOrIncompleteRequestIsRejected() {
         assertThatThrownBy(() -> service.check(UUID.randomUUID(), new RegistrySkillPayload(
-                "@skillhub-cn", "pdf-extract", "PDF Extract", null, null, null, null, null)))
+                "@skillhub-cn", "pdf-extract", "PDF Extract", null, null, null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("unknown registry sync task");
         assertThatThrownBy(() -> service.check(TASK_ID, new RegistrySkillPayload(
-                " ", "pdf-extract", "PDF Extract", null, null, null, null, null)))
+                " ", "pdf-extract", "PDF Extract", null, null, null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("namespace and slug are required");
         assertThatThrownBy(() -> service.check(TASK_ID, new RegistrySkillPayload(
-                "@skillhub-cn", null, "PDF Extract", null, null, null, null, null)))
+                "@skillhub-cn", null, "PDF Extract", null, null, null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("namespace and slug are required");
     }
@@ -76,22 +76,31 @@ class RegistrySkillCheckServiceTest {
         }
 
         @Override
-        public Optional<Instant> renew(UUID taskId, long leaseGeneration, Instant now, Instant expiresAt) {
+        public Optional<Instant> renew(UUID taskId, long leaseGeneration, String leaseTokenHash,
+                Instant now, Instant expiresAt) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public boolean updateCursor(UUID taskId, long leaseGeneration, int cursorPage) {
+        public boolean verifyLease(UUID taskId, long leaseGeneration, String leaseTokenHash, Instant now) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public boolean complete(UUID taskId, long leaseGeneration, int lastPage, boolean complete) {
+        public boolean updateCursor(UUID taskId, long leaseGeneration, String leaseTokenHash,
+                int cursorPage, Instant now) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public Optional<Instant> fail(UUID taskId, long leaseGeneration, String reason, Instant retryAt) {
+        public boolean complete(UUID taskId, long leaseGeneration, String leaseTokenHash, int lastPage,
+                boolean complete, Instant retryAt, Instant now) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<Instant> fail(UUID taskId, long leaseGeneration, String leaseTokenHash,
+                String reason, Instant retryAt, Instant now) {
             throw new UnsupportedOperationException();
         }
 
@@ -138,6 +147,13 @@ class RegistrySkillCheckServiceTest {
         public Optional<RegistrySkill> findByIdentity(long sourceId, String upstreamNamespace, String slug) {
             return Optional.ofNullable(rows.get(upstreamNamespace + "/" + slug))
                     .filter(skill -> skill.sourceId() == sourceId);
+        }
+
+        @Override
+        public Optional<RegistrySkill> findNewestBySourceAndSlug(long sourceId, String slug) {
+            return rows.values().stream()
+                    .filter(skill -> skill.sourceId() == sourceId && skill.slug().equals(slug))
+                    .findFirst();
         }
     }
 }

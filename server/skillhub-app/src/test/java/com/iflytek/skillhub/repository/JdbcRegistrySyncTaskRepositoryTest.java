@@ -176,17 +176,22 @@ class JdbcRegistrySyncTaskRepositoryTest {
                 now, now.plusSeconds(300), REGISTRY_AND_PLATFORM).orElseThrow();
 
         Instant renewedAt = now.plusSeconds(60);
-        assertThat(repository.renew(taskId, lease.leaseGeneration(), renewedAt,
+        assertThat(repository.renew(taskId, lease.leaseGeneration(), "a".repeat(64), renewedAt,
                 renewedAt.plusSeconds(300))).hasValueSatisfying(expires -> assertThat(expires).isAfter(renewedAt));
-        assertThat(repository.renew(taskId, lease.leaseGeneration() + 1, renewedAt,
+        assertThat(repository.renew(taskId, lease.leaseGeneration() + 1, "a".repeat(64), renewedAt,
                 renewedAt.plusSeconds(300))).isEmpty();
+        assertThat(repository.renew(taskId, lease.leaseGeneration(), "f".repeat(64), renewedAt,
+                renewedAt.plusSeconds(300))).isEmpty();
+        assertThat(repository.verifyLease(taskId, lease.leaseGeneration(), "a".repeat(64), renewedAt)).isTrue();
+        assertThat(repository.verifyLease(taskId, lease.leaseGeneration(), "f".repeat(64), renewedAt)).isFalse();
 
-        assertThat(repository.updateCursor(taskId, lease.leaseGeneration(), 12)).isTrue();
-        assertThat(repository.updateCursor(taskId, lease.leaseGeneration() + 1, 13)).isFalse();
+        assertThat(repository.updateCursor(taskId, lease.leaseGeneration(), "a".repeat(64), 12, renewedAt)).isTrue();
+        assertThat(repository.updateCursor(taskId, lease.leaseGeneration() + 1, "a".repeat(64), 13, renewedAt)).isFalse();
         assertThat(jdbc.queryForObject("SELECT cursor_page FROM registry_sync_task WHERE id = ?",
                 Integer.class, taskId)).isEqualTo(12);
 
-        assertThat(repository.complete(taskId, lease.leaseGeneration(), 50, true)).isTrue();
+        assertThat(repository.complete(taskId, lease.leaseGeneration(), "a".repeat(64), 50, true,
+                renewedAt.plusSeconds(600), renewedAt)).isTrue();
         assertThat(jdbc.queryForObject("SELECT status FROM registry_sync_task WHERE id = ?",
                 String.class, taskId)).isEqualTo("ACQUISITION_COMPLETE");
         assertThat(jdbc.queryForObject("SELECT cursor_page FROM registry_sync_task WHERE id = ?",
@@ -196,7 +201,8 @@ class JdbcRegistrySyncTaskRepositoryTest {
         assertThat(jdbc.queryForObject("SELECT lease_token_hash FROM registry_sync_task WHERE id = ?",
                 String.class, taskId)).isNull();
         assertThat(repository.countInProgress(sourceId)).isZero();
-        assertThat(repository.complete(taskId, lease.leaseGeneration(), 50, true)).isFalse();
+        assertThat(repository.complete(taskId, lease.leaseGeneration(), "a".repeat(64), 50, true,
+                renewedAt.plusSeconds(600), renewedAt)).isFalse();
     }
 
     @Test
@@ -209,8 +215,8 @@ class JdbcRegistrySyncTaskRepositoryTest {
                 now, now.plusSeconds(300), REGISTRY_AND_PLATFORM).orElseThrow();
 
         Instant retryAt = now.plusSeconds(600);
-        assertThat(repository.fail(taskId, lease.leaseGeneration(), "UPSTREAM_UNAVAILABLE", retryAt))
-                .hasValue(retryAt);
+        assertThat(repository.fail(taskId, lease.leaseGeneration(), "a".repeat(64),
+                "UPSTREAM_UNAVAILABLE", retryAt, now)).hasValue(retryAt);
         assertThat(jdbc.queryForObject("SELECT status FROM registry_sync_task WHERE id = ?",
                 String.class, taskId)).isEqualTo("RETRY_WAIT");
         assertThat(jdbc.queryForObject("SELECT failure_reason FROM registry_sync_task WHERE id = ?",
