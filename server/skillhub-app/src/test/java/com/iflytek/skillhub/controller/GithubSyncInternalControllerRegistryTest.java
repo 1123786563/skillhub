@@ -131,7 +131,7 @@ class GithubSyncInternalControllerRegistryTest {
     }
 
     @Test
-    void skillCheckAdmitsNewSkillWithRawProvenanceAndSkipsUnchanged() throws Exception {
+    void skillCheckAdmitsNewSkillWithRawProvenanceAndRetriesUndelivered() throws Exception {
         long sourceId = enabledSource();
         pendingTask(sourceId);
         JsonNode claimed = claimRegistry();
@@ -154,13 +154,14 @@ class GithubSyncInternalControllerRegistryTest {
                 "SELECT upstream_namespace FROM registry_skill WHERE slug = 'demo'", String.class))
                 .isEqualTo("apify");
 
-        // Identical stable content on a second check skips the download.
+        // Identical stable content but no delivered ingestion yet (ruling R8): the second check
+        // re-admits for a delivery retry instead of skipping, without rewriting the baseline.
         mockMvc.perform(post("/internal/github-sync/v1/tasks/" + taskId + "/registry-skill-check")
                         .header("Authorization", "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{" + lease + ",\"registrySkill\":" + registrySkill + "}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.registrySkip").value(true))
+                .andExpect(jsonPath("$.registrySkip").value(false))
                 .andExpect(jsonPath("$.baselineChanged").value(false));
 
         // A stale lease proof is rejected instead of mutating the baseline.
@@ -332,6 +333,16 @@ class GithubSyncInternalControllerRegistryTest {
         assertThat(ingestion.get("registry_version")).isEqualTo("1.4.2");
         assertThat(ingestion.get("upstream_download_url"))
                 .isEqualTo("https://api.skillhub.cn/api/v1/download?slug=demo&namespace=apify");
+
+        // R8: with the package delivered and reported, an unchanged catalog entry now skips.
+        mockMvc.perform(post("/internal/github-sync/v1/tasks/" + taskId + "/registry-skill-check")
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lease\":" + lease + ",\"registrySkill\":"
+                                + registrySkillJson("{\"slug\":\"demo\"}") + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.registrySkip").value(true))
+                .andExpect(jsonPath("$.baselineChanged").value(false));
     }
 
     /** Serializes the wire registrySkill with raw as a JSON string carrying the verbatim record. */

@@ -13,4 +13,7 @@ public interface RegistrySkillRepository {
 
     /** @return the most recently seen baseline row for a slug, resolving its upstream namespace */
     Optional<RegistrySkill> findNewestBySourceAndSlug(long sourceId, String slug);
+
+    /** @return whether a package for this exact coordinate and version already reached ingestion */
+    boolean existsIngestion(long sourceId, String upstreamNamespace, String slug, String version);
 }

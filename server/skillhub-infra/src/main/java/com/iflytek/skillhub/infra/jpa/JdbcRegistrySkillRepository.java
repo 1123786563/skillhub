@@ -97,4 +97,16 @@ public class JdbcRegistrySkillRepository implements RegistrySkillRepository {
                 sourceId, slug);
         return found.stream().findFirst();
     }
+
+    @Override
+    public boolean existsIngestion(long sourceId, String upstreamNamespace, String slug, String version) {
+        // Registry deliveries key ingestion rows by the sentinel repository_id (the source id);
+        // GitHub-task rows carry NULL registry_* columns and can never match.
+        Boolean exists = jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM github_sync_package_ingestion
+                               WHERE repository_id = ? AND registry_namespace = ?
+                                 AND registry_slug = ? AND registry_version = ?)
+                """, Boolean.class, sourceId, upstreamNamespace, slug, version);
+        return Boolean.TRUE.equals(exists);
+    }
 }

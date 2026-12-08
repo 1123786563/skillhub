@@ -10,8 +10,11 @@ import java.util.UUID;
 
 /**
  * Pre-admission diff gate for one catalog entry observed by a REGISTRY_SYNC scan. {@code skip=true}
- * means the baseline digest matched and only last_seen_at was refreshed; {@code skip=false} means
- * the baseline was inserted or updated by this check and the worker may collect the package.
+ * requires both an unchanged baseline digest and a delivered ingestion for the same version
+ * (ruling R8: a baseline recorded before a failed download must not block the retry), and only
+ * refreshes last_seen_at. {@code skip=false} admits the worker to collect the package — with
+ * {@code changed=true} when the baseline was inserted or updated, {@code changed=false} when only
+ * the missing delivery is being retried.
  */
 @Service
 public class RegistrySkillCheckService {
@@ -41,6 +44,14 @@ public class RegistrySkillCheckService {
                 payload.category(), payload.tags(), rawJson(payload));
         if (skills.upsert(observed)) {
             return new CheckResult(false, true);
+        }
+        // R8: an unchanged digest is not delivery evidence — a previous round may have recorded
+        // this baseline and then failed to collect the package. Skip only when this exact version
+        // already reached ingestion; a null version has no reliable ingestion signal
+        // (ingestion registry_version may be null), so it re-admits every round.
+        if (payload.version() == null || !skills.existsIngestion(
+                sourceId, payload.namespace(), payload.slug(), payload.version())) {
+            return new CheckResult(false, false);
         }
         skills.findByIdentity(sourceId, payload.namespace(), payload.slug())
                 .ifPresent(baseline -> skills.touch(baseline.id(), Instant.now()));
