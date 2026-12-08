@@ -274,6 +274,13 @@ class GithubPlatformControlIntegrationTest {
                 VALUES (?,?,1,2,100,1,'LEASED','registry-pause-test',1,?,
                     CURRENT_TIMESTAMP + INTERVAL '5 minutes')
                 """,id,source,token);
+        // An in-flight admission for the same lease, exactly as the registry admit path writes it.
+        jdbc.update("""
+                INSERT INTO github_sync_package_admission
+                    (id,task_id,namespace_id,repository_id,commit_sha,skill_path,lease_generation)
+                VALUES (?,?,(SELECT id FROM namespace WHERE slug='skillhub-cn' AND type='CATALOG'),?,
+                    ?,?,1)
+                """,UUID.randomUUID(),id,source,"c".repeat(40),"paused-skill");
         var paused=control.update(1,true,"tester");
         assertThat(paused.pendingStopCount()).isEqualTo(1);
         assertThat(jdbc.queryForObject("""
@@ -296,6 +303,9 @@ class GithubPlatformControlIntegrationTest {
         assertThat(((Number)settled.get("cursor_page")).intValue()).isEqualTo(1);
         assertThat(settled.get("platform_stop_ack_at")).isNotNull();
         assertThat(settled.get("lease_token_hash")).isNull();
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM github_sync_package_admission WHERE task_id=?",String.class,id))
+                .isEqualTo("RELEASED");
         assertThat(control.get().state()).isEqualTo("PAUSED");
         assertThat(control.get().pendingStopCount()).isZero();
         // Settled work still reads PAUSE through the pause proof, like expired GitHub work.
