@@ -136,9 +136,19 @@ public class JdbcGithubSyncPublicationRepository implements GithubSyncPublicatio
     @Transactional
     public boolean lockAndVerify(ClaimedPublication claim, Instant now) {
         // Serializes only one Skill path. A late worker must not restore an older target.
+        // The same upstream coordinate can be served by more than one registry source, so
+        // registry claims key on the coordinate instead of the per-source repository row.
+        String lockSource;
+        String lockPath;
+        if (claim.registrySlug() == null) {
+            lockSource = claim.namespaceId() + ":" + claim.repositoryId();
+            lockPath = claim.skillPath();
+        } else {
+            lockSource = "registry:" + claim.registryNamespace();
+            lockPath = claim.registrySlug();
+        }
         jdbc.query("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
-                result -> { result.next(); return null; },
-                claim.namespaceId() + ":" + claim.repositoryId(), claim.skillPath());
+                result -> { result.next(); return null; }, lockSource, lockPath);
         return Boolean.TRUE.equals(jdbc.query("""
                 SELECT publication_token = ? AND publication_expires_at > ? AS valid
                 FROM github_sync_package_ingestion

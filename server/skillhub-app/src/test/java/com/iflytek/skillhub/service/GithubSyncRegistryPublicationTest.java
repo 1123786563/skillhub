@@ -57,9 +57,14 @@ class GithubSyncRegistryPublicationTest {
     @Autowired GithubSyncPublicationAppService publicationService;
     @Autowired GithubSyncArchiveValidator archiveValidator;
     @Autowired com.iflytek.skillhub.storage.ObjectStorageService storage;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     static final String TOKEN = "e".repeat(64), DIGEST = "b".repeat(64);
-    static final String REGISTRY_NAMESPACE = "skillhub", REGISTRY_SLUG = "registry-demo";
+    // The cross-source concurrency test commits real rows, so every test method uses its own
+    // upstream coordinate and Skill name to stay isolated from that committed state.
+    final String runId = UUID.randomUUID().toString().substring(0, 8);
+    final String REGISTRY_NAMESPACE = "skillhub";
+    final String REGISTRY_SLUG = "registry-demo-" + runId;
 
     @Test
     void publishesRegistryIngestionIntoTheSkillhubCNNamespace() throws Exception {
@@ -123,6 +128,86 @@ class GithubSyncRegistryPublicationTest {
                 String.class, ingestion)).isEqualTo("SOURCE_NOT_BOUND");
     }
 
+    @Test
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void serializesCrossSourcePublicationOnTheRegistryCoordinate() throws Exception {
+        UUID first = stageRegistryIngestion("first");
+        var claimFirst = claimSingle(first);
+        UUID second = stageRegistryIngestion("second", "https://mirror.api.skillhub.cn.example");
+        assertThat(jdbc.queryForObject(
+                "SELECT repository_id FROM github_sync_package_ingestion WHERE id=?",
+                Long.class, second)).isNotEqualTo(
+                jdbc.queryForObject("SELECT repository_id FROM github_sync_package_ingestion WHERE id=?",
+                        Long.class, first));
+        var claimSecond = claimSingle(second);
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        var locked = new java.util.concurrent.CountDownLatch(1);
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var holderPid = new java.util.concurrent.atomic.AtomicInteger();
+        var workerPid = new java.util.concurrent.atomic.AtomicInteger();
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            // One open transaction holds the registry-coordinate lock via a claim from source B.
+            var holder = executor.submit(() -> transaction.executeWithoutResult(status -> {
+                holderPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                assertThat(publications.lockAndVerify(claimSecond, Instant.now())).isTrue();
+                locked.countDown();
+                try {
+                    assertThat(release.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException exception) {
+                    throw new RuntimeException(exception);
+                }
+            }));
+            assertThat(locked.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            var worker = executor.submit(() -> transaction.executeWithoutResult(status -> {
+                workerPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                entered.countDown();
+                try {
+                    publicationService.process(claimFirst);
+                } catch (java.io.IOException exception) {
+                    throw new RuntimeException(exception);
+                }
+            }));
+            assertThat(entered.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            // A third connection observes actual PostgreSQL lock contention; thread timing is not proof.
+            assertThat(blockedBy(holderPid.get(), workerPid.get()))
+                    .as("publication from source A is blocked by source B's coordinate lock").isTrue();
+            release.countDown();
+            holder.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            worker.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertThat(status(first)).isEqualTo("READY_FOR_REVIEW");
+        // Once serialized, the second source's publication chains onto the first Skill.
+        publicationService.process(claimSecond);
+        assertThat(publishedSkill(second)).isEqualTo(publishedSkill(first));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM skill_version WHERE skill_id=?",
+                Integer.class, publishedSkill(first))).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "SELECT github_sync_revision FROM skill_version WHERE github_sync_ingestion_id=?",
+                Integer.class, second)).isEqualTo(2);
+    }
+
+    private boolean blockedBy(int blocker, int blocked) throws Exception {
+        try (var observer = java.sql.DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                var statement = observer.prepareStatement("SELECT ? = ANY(pg_blocking_pids(?))")) {
+            statement.setInt(1, blocker);
+            statement.setInt(2, blocked);
+            statement.setQueryTimeout(2);
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline) {
+                try (var result = statement.executeQuery()) {
+                    result.next();
+                    if (result.getBoolean(1)) {
+                        return true;
+                    }
+                }
+                Thread.sleep(10); // Poll pacing only; the database predicate determines success.
+            }
+            return false;
+        }
+    }
+
     private GithubSyncPublicationRepository.ClaimedPublication claimSingle(UUID ingestion) {
         var claim = publications.claim(UUID.randomUUID(), Instant.now(),
                 Instant.now().plusSeconds(600)).orElseThrow();
@@ -147,10 +232,14 @@ class GithubSyncRegistryPublicationTest {
 
     /** Stages one registry-coordinate package the way the REGISTRY_SYNC delivery chain leaves it. */
     private UUID stageRegistryIngestion(String content) throws Exception {
+        return stageRegistryIngestion(content, "https://api.skillhub.cn.example");
+    }
+
+    private UUID stageRegistryIngestion(String content, String baseUrl) throws Exception {
         long source = jdbc.queryForObject(
-                "INSERT INTO registry_source(base_url) VALUES ('https://api.skillhub.cn.example') "
+                "INSERT INTO registry_source(base_url) VALUES (?) "
                         + "ON CONFLICT (base_url) DO UPDATE SET updated_at = now() RETURNING id",
-                Long.class);
+                Long.class, baseUrl);
         long namespace = skillhubCNNamespace();
         UUID task = UUID.randomUUID(), admission = UUID.randomUUID(), upload = UUID.randomUUID(),
                 ingestion = UUID.randomUUID(), validation = UUID.randomUUID();
@@ -233,7 +322,7 @@ class GithubSyncRegistryPublicationTest {
         var bytes = new java.io.ByteArrayOutputStream();
         try (var zip = new java.util.zip.ZipOutputStream(bytes)) {
             zip.putNextEntry(new java.util.zip.ZipEntry("SKILL.md"));
-            zip.write(("---\nname: Registry Demo Skill\ndescription: Exercise the registry publication branch.\nlicense: MIT\n---\n# Registry demo\n\n" + content + "\n")
+            zip.write(("---\nname: Registry Demo " + runId + "\ndescription: Exercise the registry publication branch.\nlicense: MIT\n---\n# Registry demo\n\n" + content + "\n")
                     .getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }
