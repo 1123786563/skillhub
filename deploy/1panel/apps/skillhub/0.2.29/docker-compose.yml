@@ -1,0 +1,323 @@
+{
+  "networks": {
+    "panel": {
+      "external": true,
+      "name": "1panel-network"
+    },
+    "private": {
+      "ipam": {
+        "config": [
+          {
+            "subnet": "${SKILLHUB_PRIVATE_SUBNET:-10.240.248.0/28}"
+          }
+        ]
+      }
+    }
+  },
+  "services": {
+    "skillhub-server": {
+      "cap_add": [
+        "CHOWN",
+        "DAC_OVERRIDE",
+        "FOWNER",
+        "FSETID",
+        "KILL",
+        "SETGID",
+        "SETUID",
+        "SETPCAP",
+        "NET_BIND_SERVICE"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "container_name": "${CONTAINER_NAME}-server",
+      "env_file": [
+        "./config/generated.env"
+      ],
+      "environment": {
+        "SPRING_PROFILES_ACTIVE": "docker",
+        "SPRING_DATASOURCE_URL": "jdbc:postgresql://${PANEL_DB_HOST}:${PANEL_DB_PORT}/${APP_DB_NAME}",
+        "SPRING_DATASOURCE_USERNAME": "${APP_DB_USER}",
+        "SPRING_DATASOURCE_PASSWORD": "${APP_DB_PASSWORD}",
+        "SPRING_DATA_REDIS_HOST": "${REDIS_HOST}",
+        "SPRING_DATA_REDIS_USERNAME": "${REDIS_USER}",
+        "SPRING_DATA_REDIS_PASSWORD": "${REDIS_PASSWORD}",
+        "SPRING_DATA_REDIS_DATABASE": "${REDIS_DB}",
+        "SKILLHUB_SECURITY_SCANNER_URL": "http://skill-scanner:8000",
+        "SKILLHUB_PUBLIC_BASE_URL": "${SKILLHUB_PUBLIC_BASE_URL}",
+        "SESSION_COOKIE_SECURE": "${SESSION_COOKIE_SECURE:-true}",
+        "SKILLHUB_STORAGE_PROVIDER": "${SKILLHUB_STORAGE_PROVIDER}",
+        "STORAGE_BASE_PATH": "/var/lib/skillhub/storage",
+        "SKILLHUB_SECURITY_SCANNER_ENABLED": "${SKILLHUB_SECURITY_SCANNER_ENABLED}",
+        "SKILLHUB_SECURITY_SCANNER_MODE": "${SKILLHUB_SECURITY_SCANNER_MODE}",
+        "SKILLHUB_HANDOVER_ENABLED": "true",
+        "SKILLHUB_OWNERSHIP_CONVERSION_ENABLED": "true",
+        "SKILLHUB_BUILTIN_SKILLS_ENABLED": "true",
+        "SKILLHUB_AUTH_ENTERPRISE_LDAP_ENABLED": "${SKILLHUB_AUTH_ENTERPRISE_LDAP_ENABLED:-false}",
+        "SKILLHUB_ENTERPRISE_OIDC_ENABLED": "${SKILLHUB_ENTERPRISE_OIDC_ENABLED:-false}",
+        "SKILLHUB_ENTERPRISE_OIDC_LOGIN_ENABLED": "${SKILLHUB_ENTERPRISE_OIDC_LOGIN_ENABLED:-false}",
+        "SKILLHUB_ENTERPRISE_OIDC_CALLBACK_BASE_URI": "${SKILLHUB_ENTERPRISE_OIDC_CALLBACK_BASE_URI}",
+        "SKILLHUB_ENTERPRISE_SECRET_ENVELOPE_ACTIVE_KEY_ID": "${SKILLHUB_ENTERPRISE_SECRET_ENVELOPE_ACTIVE_KEY_ID}",
+        "SKILLHUB_ENTERPRISE_SECRET_ENVELOPE_KEYS": "${SKILLHUB_ENTERPRISE_SECRET_ENVELOPE_KEYS}",
+        "SKILLHUB_GITHUB_SYNC_SERVICE_TOKENS": "${SKILLHUB_GITHUB_SYNC_SERVICE_TOKEN:-}",
+        "SKILLHUB_GITHUB_SYNC_CREDENTIAL_KEYS": "${SKILLHUB_GITHUB_SYNC_CREDENTIAL_KEYS:-}",
+        "SKILLHUB_GITHUB_SYNC_ACTIVE_CREDENTIAL_KEY_VERSION": "${SKILLHUB_GITHUB_SYNC_ACTIVE_CREDENTIAL_KEY_VERSION:-}",
+        "BOOTSTRAP_ADMIN_USERNAME": "${BOOTSTRAP_ADMIN_USERNAME}",
+        "BOOTSTRAP_ADMIN_PASSWORD": "${BOOTSTRAP_ADMIN_PASSWORD}",
+        "BOOTSTRAP_ADMIN_EMAIL": "${BOOTSTRAP_ADMIN_EMAIL}",
+        "BOOTSTRAP_ADMIN_ENABLED": "${BOOTSTRAP_ADMIN_ENABLED}"
+      },
+      "healthcheck": {
+        "interval": "20s",
+        "retries": 6,
+        "start_period": "30s",
+        "test": [
+          "CMD",
+          "wget",
+          "-qO-",
+          "http://127.0.0.1:8080/actuator/health"
+        ],
+        "timeout": "5s"
+      },
+      "image": "${SKILLHUB_SERVER_IMAGE:?填写 SkillHub 服务端镜像版本标签}",
+      "labels": {
+        "createdBy": "Apps"
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-file": "5",
+          "max-size": "20m",
+          "tag": "{{.Name}}"
+        }
+      },
+      "networks": {
+        "panel": {
+          "aliases": []
+        },
+        "private": {
+          "aliases": [
+            "server"
+          ]
+        }
+      },
+      "restart": "unless-stopped",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "stop_grace_period": "30s",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/srv/persaas/state/1panel/${CONTAINER_NAME}/skillhub-storage",
+          "target": "/var/lib/skillhub/storage",
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ]
+    },
+    "skillhub-skill-scanner": {
+      "cap_add": [
+        "CHOWN",
+        "DAC_OVERRIDE",
+        "FOWNER",
+        "FSETID",
+        "KILL",
+        "SETGID",
+        "SETUID",
+        "SETPCAP",
+        "NET_BIND_SERVICE"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "container_name": "${CONTAINER_NAME}-skill-scanner",
+      "environment": {
+        "SKILL_SCANNER_LLM_BASE_URL": "${SKILL_SCANNER_LLM_BASE_URL}",
+        "SKILL_SCANNER_LLM_MODEL": "${SKILL_SCANNER_LLM_MODEL}",
+        "SKILL_SCANNER_LLM_API_KEY": "${SKILL_SCANNER_LLM_API_KEY}"
+      },
+      "healthcheck": {
+        "interval": "20s",
+        "retries": 6,
+        "start_period": "30s",
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8000/health\", timeout=4).close()"
+        ],
+        "timeout": "5s"
+      },
+      "image": "${SKILLHUB_SCANNER_IMAGE:?填写 SkillHub 扫描器镜像版本标签}",
+      "labels": {
+        "createdBy": "Apps"
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-file": "5",
+          "max-size": "20m",
+          "tag": "{{.Name}}"
+        }
+      },
+      "networks": {
+        "panel": {
+          "aliases": []
+        },
+        "private": {
+          "aliases": [
+            "skill-scanner"
+          ]
+        }
+      },
+      "restart": "unless-stopped",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "stop_grace_period": "30s"
+    },
+    "skillhub-github-sync": {
+      "cap_drop": [
+        "ALL"
+      ],
+      "container_name": "${CONTAINER_NAME}-github-sync",
+      "depends_on": {
+        "skillhub-server": {
+          "condition": "service_healthy",
+          "required": true,
+          "restart": true
+        }
+      },
+      "environment": {
+        "HTTP_PROXY": "${SKILLHUB_GITHUB_SYNC_HTTP_PROXY:-}",
+        "HTTPS_PROXY": "${SKILLHUB_GITHUB_SYNC_HTTPS_PROXY:-}",
+        "NO_PROXY": "${SKILLHUB_GITHUB_SYNC_NO_PROXY:-}",
+        "SKILLHUB_GITHUB_SYNC_DISCOVERY_WORKERS": "1",
+        "SKILLHUB_GITHUB_SYNC_JAVA_URL": "http://server:8080/internal/github-sync/v1",
+        "SKILLHUB_GITHUB_SYNC_MAX_WORKSPACE_BYTES": "536870912",
+        "SKILLHUB_GITHUB_SYNC_MIN_FREE_BYTES": "134217728",
+        "SKILLHUB_GITHUB_SYNC_POLL_INTERVAL": "5s",
+        "SKILLHUB_GITHUB_SYNC_REPOSITORY_WORKERS": "1",
+        "SKILLHUB_GITHUB_SYNC_SERVICE_TOKEN": "${SKILLHUB_GITHUB_SYNC_SERVICE_TOKEN:?填写至少 32 字符的同步服务密钥}",
+        "SKILLHUB_GITHUB_SYNC_TOTAL_WORKSPACE_BYTES": "536870912"
+      },
+      "healthcheck": {
+        "interval": "15s",
+        "retries": 5,
+        "start_period": "30s",
+        "test": [
+          "CMD",
+          "wget",
+          "-Y",
+          "off",
+          "-qO-",
+          "http://127.0.0.1:8090/health/ready"
+        ],
+        "timeout": "5s"
+      },
+      "image": "${SKILLHUB_GITHUB_SYNC_IMAGE:?填写 SkillHub 同步执行器镜像版本标签}",
+      "labels": {
+        "createdBy": "Apps"
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-file": "5",
+          "max-size": "20m",
+          "tag": "{{.Name}}"
+        }
+      },
+      "mem_limit": "1610612736",
+      "networks": {
+        "private": {
+          "aliases": [
+            "github-sync"
+          ]
+        }
+      },
+      "restart": "unless-stopped",
+      "stop_grace_period": "30s",
+      "tmpfs": [
+        "/var/lib/skillhub-github-sync:size=805306368,mode=1777"
+      ]
+    },
+    "skillhub-web": {
+      "cap_add": [
+        "CHOWN",
+        "DAC_OVERRIDE",
+        "FOWNER",
+        "FSETID",
+        "KILL",
+        "SETGID",
+        "SETUID",
+        "SETPCAP",
+        "NET_BIND_SERVICE"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "container_name": "${CONTAINER_NAME}",
+      "depends_on": {
+        "skillhub-server": {
+          "condition": "service_healthy",
+          "required": true,
+          "restart": true
+        }
+      },
+      "environment": {
+        "SKILLHUB_API_UPSTREAM": "http://server:8080",
+        "SKILLHUB_PUBLIC_BASE_URL": "${SKILLHUB_PUBLIC_BASE_URL}",
+        "SKILLHUB_TRUST_FORWARDED_PROTO": "${SKILLHUB_TRUST_FORWARDED_PROTO:-true}",
+        "SKILLHUB_WEB_AUTH_ENTERPRISE_LDAP_ENABLED": "${SKILLHUB_WEB_AUTH_ENTERPRISE_LDAP_ENABLED:-false}"
+      },
+      "healthcheck": {
+        "interval": "20s",
+        "retries": 5,
+        "test": [
+          "CMD",
+          "curl",
+          "-fsS",
+          "-o",
+          "/dev/null",
+          "http://127.0.0.1:80/api/v1/site-presentation"
+        ],
+        "timeout": "5s"
+      },
+      "image": "${SKILLHUB_WEB_IMAGE:?填写 SkillHub 网页端镜像版本标签}",
+      "labels": {
+        "createdBy": "Apps"
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-file": "5",
+          "max-size": "20m",
+          "tag": "{{.Name}}"
+        }
+      },
+      "networks": {
+        "panel": {
+          "aliases": [
+            "skillhub",
+            "skillhub-web"
+          ]
+        },
+        "private": {
+          "aliases": [
+            "web"
+          ]
+        }
+      },
+      "ports": [
+        "${HOST_IP:-127.0.0.1}:${PANEL_APP_PORT_HTTP}:80"
+      ],
+      "restart": "unless-stopped",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "stop_grace_period": "30s"
+    }
+  }
+}

@@ -1,0 +1,829 @@
+{
+  "additionalProperties": {
+    "formFields": [
+      {
+        "envKey": "PANEL_DB_HOST",
+        "labelZh": "数据库实例",
+        "labelEn": "数据库实例",
+        "label": {
+          "en": "数据库实例",
+          "es-es": "数据库实例",
+          "ja": "数据库实例",
+          "ms": "数据库实例",
+          "pt-br": "数据库实例",
+          "ru": "数据库实例",
+          "ko": "数据库实例",
+          "zh-Hant": "数据库实例",
+          "zh": "数据库实例",
+          "tr": "数据库实例"
+        },
+        "type": "service",
+        "default": "",
+        "required": true,
+        "key": "postgresql"
+      },
+      {
+        "envKey": "APP_DB_NAME",
+        "labelZh": "应用数据库",
+        "labelEn": "应用数据库",
+        "label": {
+          "en": "应用数据库",
+          "es-es": "应用数据库",
+          "ja": "应用数据库",
+          "ms": "应用数据库",
+          "pt-br": "应用数据库",
+          "ru": "应用数据库",
+          "ko": "应用数据库",
+          "zh-Hant": "应用数据库",
+          "zh": "应用数据库",
+          "tr": "应用数据库"
+        },
+        "type": "text",
+        "default": "skillhub",
+        "required": true
+      },
+      {
+        "envKey": "APP_DB_USER",
+        "labelZh": "数据库业务账号",
+        "labelEn": "数据库业务账号",
+        "label": {
+          "en": "数据库业务账号",
+          "es-es": "数据库业务账号",
+          "ja": "数据库业务账号",
+          "ms": "数据库业务账号",
+          "pt-br": "数据库业务账号",
+          "ru": "数据库业务账号",
+          "ko": "数据库业务账号",
+          "zh-Hant": "数据库业务账号",
+          "zh": "数据库业务账号",
+          "tr": "数据库业务账号"
+        },
+        "type": "text",
+        "default": "skillhub_app",
+        "required": true
+      },
+      {
+        "envKey": "APP_DB_PASSWORD",
+        "labelZh": "数据库业务密码",
+        "labelEn": "数据库业务密码",
+        "label": {
+          "en": "数据库业务密码",
+          "es-es": "数据库业务密码",
+          "ja": "数据库业务密码",
+          "ms": "数据库业务密码",
+          "pt-br": "数据库业务密码",
+          "ru": "数据库业务密码",
+          "ko": "数据库业务密码",
+          "zh-Hant": "数据库业务密码",
+          "zh": "数据库业务密码",
+          "tr": "数据库业务密码"
+        },
+        "type": "password",
+        "default": "",
+        "required": true
+      },
+      {
+        "envKey": "REDIS_HOST",
+        "labelZh": "Redis 实例",
+        "labelEn": "Redis 实例",
+        "label": {
+          "en": "Redis 实例",
+          "es-es": "Redis 实例",
+          "ja": "Redis 实例",
+          "ms": "Redis 实例",
+          "pt-br": "Redis 实例",
+          "ru": "Redis 实例",
+          "ko": "Redis 实例",
+          "zh-Hant": "Redis 实例",
+          "zh": "Redis 实例",
+          "tr": "Redis 实例"
+        },
+        "type": "service",
+        "default": "",
+        "required": true,
+        "key": "redis"
+      },
+      {
+        "envKey": "REDIS_USER",
+        "labelZh": "Redis ACL 账号",
+        "labelEn": "Redis ACL 账号",
+        "label": {
+          "en": "Redis ACL 账号",
+          "es-es": "Redis ACL 账号",
+          "ja": "Redis ACL 账号",
+          "ms": "Redis ACL 账号",
+          "pt-br": "Redis ACL 账号",
+          "ru": "Redis ACL 账号",
+          "ko": "Redis ACL 账号",
+          "zh-Hant": "Redis ACL 账号",
+          "zh": "Redis ACL 账号",
+          "tr": "Redis ACL 账号"
+        },
+        "type": "text",
+        "default": "skillhub_app",
+        "required": true
+      },
+      {
+        "envKey": "REDIS_PASSWORD",
+        "labelZh": "Redis 业务密码",
+        "labelEn": "Redis 业务密码",
+        "label": {
+          "en": "Redis 业务密码",
+          "es-es": "Redis 业务密码",
+          "ja": "Redis 业务密码",
+          "ms": "Redis 业务密码",
+          "pt-br": "Redis 业务密码",
+          "ru": "Redis 业务密码",
+          "ko": "Redis 业务密码",
+          "zh-Hant": "Redis 业务密码",
+          "zh": "Redis 业务密码",
+          "tr": "Redis 业务密码"
+        },
+        "type": "password",
+        "default": "",
+        "required": true
+      },
+      {
+        "envKey": "REDIS_DB",
+        "labelZh": "Redis database 编号",
+        "labelEn": "Redis database 编号",
+        "label": {
+          "en": "Redis database 编号",
+          "es-es": "Redis database 编号",
+          "ja": "Redis database 编号",
+          "ms": "Redis database 编号",
+          "pt-br": "Redis database 编号",
+          "ru": "Redis database 编号",
+          "ko": "Redis database 编号",
+          "zh-Hant": "Redis database 编号",
+          "zh": "Redis database 编号",
+          "tr": "Redis database 编号"
+        },
+        "type": "number",
+        "default": 4,
+        "required": true
+      },
+      {
+        "envKey": "PANEL_APP_PORT_HTTP",
+        "labelZh": "本机回源端口",
+        "labelEn": "本机回源端口",
+        "label": {
+          "en": "本机回源端口",
+          "es-es": "本机回源端口",
+          "ja": "本机回源端口",
+          "ms": "本机回源端口",
+          "pt-br": "本机回源端口",
+          "ru": "本机回源端口",
+          "ko": "本机回源端口",
+          "zh-Hant": "本机回源端口",
+          "zh": "本机回源端口",
+          "tr": "本机回源端口"
+        },
+        "type": "number",
+        "default": 18982,
+        "required": true,
+        "rule": "paramPort"
+      },
+      {
+        "envKey": "SKILLHUB_PUBLIC_BASE_URL",
+        "labelZh": "公网访问地址",
+        "labelEn": "Public base URL (https://host, no trailing slash)",
+        "label": {
+          "en": "Public base URL (https://host, no trailing slash)",
+          "es-es": "Public base URL (https://host, no trailing slash)",
+          "ja": "Public base URL (https://host, no trailing slash)",
+          "ms": "Public base URL (https://host, no trailing slash)",
+          "pt-br": "Public base URL (https://host, no trailing slash)",
+          "ru": "Public base URL (https://host, no trailing slash)",
+          "ko": "Public base URL (https://host, no trailing slash)",
+          "zh-Hant": "公网访问地址",
+          "zh": "公网访问地址",
+          "tr": "Public base URL (https://host, no trailing slash)"
+        },
+        "type": "text",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SESSION_COOKIE_SECURE",
+        "labelZh": "HTTPS 会话 Cookie",
+        "labelEn": "Secure session cookie (true behind the TLS reverse proxy)",
+        "label": {
+          "en": "Secure session cookie (true behind the TLS reverse proxy)",
+          "es-es": "Secure session cookie (true behind the TLS reverse proxy)",
+          "ja": "Secure session cookie (true behind the TLS reverse proxy)",
+          "ms": "Secure session cookie (true behind the TLS reverse proxy)",
+          "pt-br": "Secure session cookie (true behind the TLS reverse proxy)",
+          "ru": "Secure session cookie (true behind the TLS reverse proxy)",
+          "ko": "Secure session cookie (true behind the TLS reverse proxy)",
+          "zh-Hant": "HTTPS 会话 Cookie",
+          "zh": "HTTPS 会话 Cookie",
+          "tr": "Secure session cookie (true behind the TLS reverse proxy)"
+        },
+        "type": "text",
+        "default": "true",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_TRUST_FORWARDED_PROTO",
+        "labelZh": "信任反代协议头",
+        "labelEn": "Trust X-Forwarded-Proto from the loopback TLS proxy",
+        "label": {
+          "en": "Trust X-Forwarded-Proto from the loopback TLS proxy",
+          "es-es": "Trust X-Forwarded-Proto from the loopback TLS proxy",
+          "ja": "Trust X-Forwarded-Proto from the loopback TLS proxy",
+          "ms": "Trust X-Forwarded-Proto from the loopback TLS proxy",
+          "pt-br": "Trust X-Forwarded-Proto from the loopback TLS proxy",
+          "ru": "Trust X-Forwarded-Proto from the loopback TLS proxy",
+          "ko": "Trust X-Forwarded-Proto from the loopback TLS proxy",
+          "zh-Hant": "信任反代协议头",
+          "zh": "信任反代协议头",
+          "tr": "Trust X-Forwarded-Proto from the loopback TLS proxy"
+        },
+        "type": "text",
+        "default": "true",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_PRIVATE_SUBNET",
+        "labelZh": "应用私有网络 CIDR",
+        "labelEn": "Private network CIDR",
+        "label": {
+          "en": "Private network CIDR",
+          "es-es": "Private network CIDR",
+          "ja": "Private network CIDR",
+          "ms": "Private network CIDR",
+          "pt-br": "Private network CIDR",
+          "ru": "Private network CIDR",
+          "ko": "Private network CIDR",
+          "zh-Hant": "应用私有网络 CIDR",
+          "zh": "应用私有网络 CIDR",
+          "tr": "Private network CIDR"
+        },
+        "type": "text",
+        "default": "10.240.248.0/28",
+        "required": true
+      },
+      {
+        "envKey": "BOOTSTRAP_ADMIN_ENABLED",
+        "labelZh": "启用引导管理员",
+        "labelEn": "Enable bootstrap admin",
+        "label": {
+          "en": "Enable bootstrap admin",
+          "es-es": "Enable bootstrap admin",
+          "ja": "Enable bootstrap admin",
+          "ms": "Enable bootstrap admin",
+          "pt-br": "Enable bootstrap admin",
+          "ru": "Enable bootstrap admin",
+          "ko": "Enable bootstrap admin",
+          "zh-Hant": "启用引导管理员",
+          "zh": "启用引导管理员",
+          "tr": "Enable bootstrap admin"
+        },
+        "type": "text",
+        "default": "true",
+        "required": false
+      },
+      {
+        "envKey": "BOOTSTRAP_ADMIN_USERNAME",
+        "labelZh": "引导管理员用户名",
+        "labelEn": "Bootstrap admin username",
+        "label": {
+          "en": "Bootstrap admin username",
+          "es-es": "Bootstrap admin username",
+          "ja": "Bootstrap admin username",
+          "ms": "Bootstrap admin username",
+          "pt-br": "Bootstrap admin username",
+          "ru": "Bootstrap admin username",
+          "ko": "Bootstrap admin username",
+          "zh-Hant": "引导管理员用户名",
+          "zh": "引导管理员用户名",
+          "tr": "Bootstrap admin username"
+        },
+        "type": "text",
+        "default": "admin",
+        "required": false
+      },
+      {
+        "envKey": "BOOTSTRAP_ADMIN_PASSWORD",
+        "labelZh": "引导管理员密码",
+        "labelEn": "Bootstrap admin password",
+        "label": {
+          "en": "Bootstrap admin password",
+          "es-es": "Bootstrap admin password",
+          "ja": "Bootstrap admin password",
+          "ms": "Bootstrap admin password",
+          "pt-br": "Bootstrap admin password",
+          "ru": "Bootstrap admin password",
+          "ko": "Bootstrap admin password",
+          "zh-Hant": "引导管理员密码",
+          "zh": "引导管理员密码",
+          "tr": "Bootstrap admin password"
+        },
+        "type": "password",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "BOOTSTRAP_ADMIN_EMAIL",
+        "labelZh": "引导管理员邮箱",
+        "labelEn": "Bootstrap admin email",
+        "label": {
+          "en": "Bootstrap admin email",
+          "es-es": "Bootstrap admin email",
+          "ja": "Bootstrap admin email",
+          "ms": "Bootstrap admin email",
+          "pt-br": "Bootstrap admin email",
+          "ru": "Bootstrap admin email",
+          "ko": "Bootstrap admin email",
+          "zh-Hant": "引导管理员邮箱",
+          "zh": "引导管理员邮箱",
+          "tr": "Bootstrap admin email"
+        },
+        "type": "text",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_AUTH_ENTERPRISE_LDAP_ENABLED",
+        "labelZh": "启用企业 LDAP 登录",
+        "labelEn": "Enable enterprise LDAP login",
+        "label": {
+          "en": "Enable enterprise LDAP login",
+          "es-es": "Enable enterprise LDAP login",
+          "ja": "Enable enterprise LDAP login",
+          "ms": "Enable enterprise LDAP login",
+          "pt-br": "Enable enterprise LDAP login",
+          "ru": "Enable enterprise LDAP login",
+          "ko": "Enable enterprise LDAP login",
+          "zh-Hant": "启用企业 LDAP 登录",
+          "zh": "启用企业 LDAP 登录",
+          "tr": "Enable enterprise LDAP login"
+        },
+        "type": "text",
+        "default": "false",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_WEB_AUTH_ENTERPRISE_LDAP_ENABLED",
+        "labelZh": "登录页显示 LDAP 入口",
+        "labelEn": "Show LDAP entry on the login page",
+        "label": {
+          "en": "Show LDAP entry on the login page",
+          "es-es": "Show LDAP entry on the login page",
+          "ja": "Show LDAP entry on the login page",
+          "ms": "Show LDAP entry on the login page",
+          "pt-br": "Show LDAP entry on the login page",
+          "ru": "Show LDAP entry on the login page",
+          "ko": "Show LDAP entry on the login page",
+          "zh-Hant": "登录页显示 LDAP 入口",
+          "zh": "登录页显示 LDAP 入口",
+          "tr": "Show LDAP entry on the login page"
+        },
+        "type": "text",
+        "default": "false",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_ENTERPRISE_OIDC_ENABLED",
+        "labelZh": "启用企业 OIDC",
+        "labelEn": "Enable enterprise OIDC",
+        "label": {
+          "en": "Enable enterprise OIDC",
+          "es-es": "Enable enterprise OIDC",
+          "ja": "Enable enterprise OIDC",
+          "ms": "Enable enterprise OIDC",
+          "pt-br": "Enable enterprise OIDC",
+          "ru": "Enable enterprise OIDC",
+          "ko": "Enable enterprise OIDC",
+          "zh-Hant": "启用企业 OIDC",
+          "zh": "启用企业 OIDC",
+          "tr": "Enable enterprise OIDC"
+        },
+        "type": "text",
+        "default": "false",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_ENTERPRISE_OIDC_LOGIN_ENABLED",
+        "labelZh": "登录页显示 OIDC 入口",
+        "labelEn": "Show OIDC entry on the login page",
+        "label": {
+          "en": "Show OIDC entry on the login page",
+          "es-es": "Show OIDC entry on the login page",
+          "ja": "Show OIDC entry on the login page",
+          "ms": "Show OIDC entry on the login page",
+          "pt-br": "Show OIDC entry on the login page",
+          "ru": "Show OIDC entry on the login page",
+          "ko": "Show OIDC entry on the login page",
+          "zh-Hant": "登录页显示 OIDC 入口",
+          "zh": "登录页显示 OIDC 入口",
+          "tr": "Show OIDC entry on the login page"
+        },
+        "type": "text",
+        "default": "false",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_ENTERPRISE_OIDC_CALLBACK_BASE_URI",
+        "labelZh": "OIDC 回调基础地址",
+        "labelEn": "OIDC callback base URI",
+        "label": {
+          "en": "OIDC callback base URI",
+          "es-es": "OIDC callback base URI",
+          "ja": "OIDC callback base URI",
+          "ms": "OIDC callback base URI",
+          "pt-br": "OIDC callback base URI",
+          "ru": "OIDC callback base URI",
+          "ko": "OIDC callback base URI",
+          "zh-Hant": "OIDC 回调基础地址",
+          "zh": "OIDC 回调基础地址",
+          "tr": "OIDC callback base URI"
+        },
+        "type": "text",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_ENTERPRISE_SECRET_ENVELOPE_ACTIVE_KEY_ID",
+        "labelZh": "机密信封主密钥 ID",
+        "labelEn": "Secret envelope active key id",
+        "label": {
+          "en": "Secret envelope active key id",
+          "es-es": "Secret envelope active key id",
+          "ja": "Secret envelope active key id",
+          "ms": "Secret envelope active key id",
+          "pt-br": "Secret envelope active key id",
+          "ru": "Secret envelope active key id",
+          "ko": "Secret envelope active key id",
+          "zh-Hant": "机密信封主密钥 ID",
+          "zh": "机密信封主密钥 ID",
+          "tr": "Secret envelope active key id"
+        },
+        "type": "password",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_ENTERPRISE_SECRET_ENVELOPE_KEYS",
+        "labelZh": "机密信封密钥集",
+        "labelEn": "Secret envelope keys",
+        "label": {
+          "en": "Secret envelope keys",
+          "es-es": "Secret envelope keys",
+          "ja": "Secret envelope keys",
+          "ms": "Secret envelope keys",
+          "pt-br": "Secret envelope keys",
+          "ru": "Secret envelope keys",
+          "ko": "Secret envelope keys",
+          "zh-Hant": "机密信封密钥集",
+          "zh": "机密信封密钥集",
+          "tr": "Secret envelope keys"
+        },
+        "type": "password",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_STORAGE_PROVIDER",
+        "labelZh": "对象存储 provider",
+        "labelEn": "Storage provider (local disk; s3 needs compose-level S3 settings)",
+        "label": {
+          "en": "Storage provider (local disk; s3 needs compose-level S3 settings)",
+          "es-es": "Storage provider (local disk; s3 needs compose-level S3 settings)",
+          "ja": "Storage provider (local disk; s3 needs compose-level S3 settings)",
+          "ms": "Storage provider (local disk; s3 needs compose-level S3 settings)",
+          "pt-br": "Storage provider (local disk; s3 needs compose-level S3 settings)",
+          "ru": "Storage provider (local disk; s3 needs compose-level S3 settings)",
+          "ko": "Storage provider (local disk; s3 needs compose-level S3 settings)",
+          "zh-Hant": "对象存储 provider",
+          "zh": "对象存储 provider",
+          "tr": "Storage provider (local disk; s3 needs compose-level S3 settings)"
+        },
+        "type": "text",
+        "default": "local",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_SERVER_IMAGE",
+        "labelZh": "服务端镜像",
+        "labelEn": "Server image",
+        "label": {
+          "en": "Server image",
+          "es-es": "Server image",
+          "ja": "Server image",
+          "ms": "Server image",
+          "pt-br": "Server image",
+          "ru": "Server image",
+          "ko": "Server image",
+          "zh-Hant": "服务端镜像",
+          "zh": "服务端镜像",
+          "tr": "Server image"
+        },
+        "type": "text",
+        "default": "ghcr.io/iflytek/skillhub-server:v0.2.29",
+        "required": true
+      },
+      {
+        "envKey": "SKILLHUB_WEB_IMAGE",
+        "labelZh": "网页端镜像",
+        "labelEn": "Web image",
+        "label": {
+          "en": "Web image",
+          "es-es": "Web image",
+          "ja": "Web image",
+          "ms": "Web image",
+          "pt-br": "Web image",
+          "ru": "Web image",
+          "ko": "Web image",
+          "zh-Hant": "网页端镜像",
+          "zh": "网页端镜像",
+          "tr": "Web image"
+        },
+        "type": "text",
+        "default": "ghcr.io/iflytek/skillhub-web:v0.2.29",
+        "required": true
+      },
+      {
+        "envKey": "SKILLHUB_SCANNER_IMAGE",
+        "labelZh": "扫描器镜像",
+        "labelEn": "Scanner image",
+        "label": {
+          "en": "Scanner image",
+          "es-es": "Scanner image",
+          "ja": "Scanner image",
+          "ms": "Scanner image",
+          "pt-br": "Scanner image",
+          "ru": "Scanner image",
+          "ko": "Scanner image",
+          "zh-Hant": "扫描器镜像",
+          "zh": "扫描器镜像",
+          "tr": "Scanner image"
+        },
+        "type": "text",
+        "default": "ghcr.io/iflytek/skillhub-scanner:v0.2.29",
+        "required": true
+      },
+      {
+        "envKey": "SKILLHUB_GITHUB_SYNC_IMAGE",
+        "labelZh": "同步执行器镜像",
+        "labelEn": "GitHub sync worker image",
+        "label": {
+          "en": "GitHub sync worker image",
+          "es-es": "GitHub sync worker image",
+          "ja": "GitHub sync worker image",
+          "ms": "GitHub sync worker image",
+          "pt-br": "GitHub sync worker image",
+          "ru": "GitHub sync worker image",
+          "ko": "GitHub sync worker image",
+          "zh-Hant": "同步执行器镜像",
+          "zh": "同步执行器镜像",
+          "tr": "GitHub sync worker image"
+        },
+        "type": "text",
+        "default": "ghcr.io/iflytek/skillhub-github-sync:v0.2.29",
+        "required": true
+      },
+      {
+        "envKey": "SKILLHUB_GITHUB_SYNC_SERVICE_TOKEN",
+        "labelZh": "同步服务密钥",
+        "labelEn": "GitHub sync service token (32+ chars, shared Java/Go secret)",
+        "label": {
+          "en": "GitHub sync service token (32+ chars, shared Java/Go secret)",
+          "es-es": "GitHub sync service token (32+ chars, shared Java/Go secret)",
+          "ja": "GitHub sync service token (32+ chars, shared Java/Go secret)",
+          "ms": "GitHub sync service token (32+ chars, shared Java/Go secret)",
+          "pt-br": "GitHub sync service token (32+ chars, shared Java/Go secret)",
+          "ru": "GitHub sync service token (32+ chars, shared Java/Go secret)",
+          "ko": "GitHub sync service token (32+ chars, shared Java/Go secret)",
+          "zh-Hant": "同步服务密钥",
+          "zh": "同步服务密钥",
+          "tr": "GitHub sync service token (32+ chars, shared Java/Go secret)"
+        },
+        "type": "text",
+        "default": "",
+        "required": true
+      },
+      {
+        "envKey": "SKILLHUB_GITHUB_SYNC_CREDENTIAL_KEYS",
+        "labelZh": "同步 GitHub 凭据池",
+        "labelEn": "GitHub sync credential keys",
+        "label": {
+          "en": "GitHub sync credential keys",
+          "es-es": "GitHub sync credential keys",
+          "ja": "GitHub sync credential keys",
+          "ms": "GitHub sync credential keys",
+          "pt-br": "GitHub sync credential keys",
+          "ru": "GitHub sync credential keys",
+          "ko": "GitHub sync credential keys",
+          "zh-Hant": "同步 GitHub 凭据池",
+          "zh": "同步 GitHub 凭据池",
+          "tr": "GitHub sync credential keys"
+        },
+        "type": "text",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_GITHUB_SYNC_ACTIVE_CREDENTIAL_KEY_VERSION",
+        "labelZh": "同步凭据活跃版本",
+        "labelEn": "Active credential key version",
+        "label": {
+          "en": "Active credential key version",
+          "es-es": "Active credential key version",
+          "ja": "Active credential key version",
+          "ms": "Active credential key version",
+          "pt-br": "Active credential key version",
+          "ru": "Active credential key version",
+          "ko": "Active credential key version",
+          "zh-Hant": "同步凭据活跃版本",
+          "zh": "同步凭据活跃版本",
+          "tr": "Active credential key version"
+        },
+        "type": "text",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_GITHUB_SYNC_HTTP_PROXY",
+        "labelZh": "同步 HTTP 代理",
+        "labelEn": "GitHub sync HTTP proxy",
+        "label": {
+          "en": "GitHub sync HTTP proxy",
+          "es-es": "GitHub sync HTTP proxy",
+          "ja": "GitHub sync HTTP proxy",
+          "ms": "GitHub sync HTTP proxy",
+          "pt-br": "GitHub sync HTTP proxy",
+          "ru": "GitHub sync HTTP proxy",
+          "ko": "GitHub sync HTTP proxy",
+          "zh-Hant": "同步 HTTP 代理",
+          "zh": "同步 HTTP 代理",
+          "tr": "GitHub sync HTTP proxy"
+        },
+        "type": "text",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_GITHUB_SYNC_HTTPS_PROXY",
+        "labelZh": "同步 HTTPS 代理",
+        "labelEn": "GitHub sync HTTPS proxy",
+        "label": {
+          "en": "GitHub sync HTTPS proxy",
+          "es-es": "GitHub sync HTTPS proxy",
+          "ja": "GitHub sync HTTPS proxy",
+          "ms": "GitHub sync HTTPS proxy",
+          "pt-br": "GitHub sync HTTPS proxy",
+          "ru": "GitHub sync HTTPS proxy",
+          "ko": "GitHub sync HTTPS proxy",
+          "zh-Hant": "同步 HTTPS 代理",
+          "zh": "同步 HTTPS 代理",
+          "tr": "GitHub sync HTTPS proxy"
+        },
+        "type": "text",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_GITHUB_SYNC_NO_PROXY",
+        "labelZh": "同步 NO_PROXY",
+        "labelEn": "GitHub sync NO_PROXY",
+        "label": {
+          "en": "GitHub sync NO_PROXY",
+          "es-es": "GitHub sync NO_PROXY",
+          "ja": "GitHub sync NO_PROXY",
+          "ms": "GitHub sync NO_PROXY",
+          "pt-br": "GitHub sync NO_PROXY",
+          "ru": "GitHub sync NO_PROXY",
+          "ko": "GitHub sync NO_PROXY",
+          "zh-Hant": "同步 NO_PROXY",
+          "zh": "同步 NO_PROXY",
+          "tr": "GitHub sync NO_PROXY"
+        },
+        "type": "text",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILL_SCANNER_LLM_API_KEY",
+        "labelZh": "扫描器 LLM API Key",
+        "labelEn": "Scanner LLM API key",
+        "label": {
+          "en": "Scanner LLM API key",
+          "es-es": "Scanner LLM API key",
+          "ja": "Scanner LLM API key",
+          "ms": "Scanner LLM API key",
+          "pt-br": "Scanner LLM API key",
+          "ru": "Scanner LLM API key",
+          "ko": "Scanner LLM API key",
+          "zh-Hant": "扫描器 LLM API Key",
+          "zh": "扫描器 LLM API Key",
+          "tr": "Scanner LLM API key"
+        },
+        "type": "password",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILL_SCANNER_LLM_BASE_URL",
+        "labelZh": "扫描器 LLM Base URL",
+        "labelEn": "Scanner LLM base URL",
+        "label": {
+          "en": "Scanner LLM base URL",
+          "es-es": "Scanner LLM base URL",
+          "ja": "Scanner LLM base URL",
+          "ms": "Scanner LLM base URL",
+          "pt-br": "Scanner LLM base URL",
+          "ru": "Scanner LLM base URL",
+          "ko": "Scanner LLM base URL",
+          "zh-Hant": "扫描器 LLM Base URL",
+          "zh": "扫描器 LLM Base URL",
+          "tr": "Scanner LLM base URL"
+        },
+        "type": "text",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILL_SCANNER_LLM_MODEL",
+        "labelZh": "扫描器 LLM 模型",
+        "labelEn": "Scanner LLM model",
+        "label": {
+          "en": "Scanner LLM model",
+          "es-es": "Scanner LLM model",
+          "ja": "Scanner LLM model",
+          "ms": "Scanner LLM model",
+          "pt-br": "Scanner LLM model",
+          "ru": "Scanner LLM model",
+          "ko": "Scanner LLM model",
+          "zh-Hant": "扫描器 LLM 模型",
+          "zh": "扫描器 LLM 模型",
+          "tr": "Scanner LLM model"
+        },
+        "type": "text",
+        "default": "",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_SECURITY_SCANNER_ENABLED",
+        "labelZh": "启用安全扫描",
+        "labelEn": "Enable security scanner",
+        "label": {
+          "en": "Enable security scanner",
+          "es-es": "Enable security scanner",
+          "ja": "Enable security scanner",
+          "ms": "Enable security scanner",
+          "pt-br": "Enable security scanner",
+          "ru": "Enable security scanner",
+          "ko": "Enable security scanner",
+          "zh-Hant": "启用安全扫描",
+          "zh": "启用安全扫描",
+          "tr": "Enable security scanner"
+        },
+        "type": "text",
+        "default": "true",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_SECURITY_SCANNER_MODE",
+        "labelZh": "安全扫描模式",
+        "labelEn": "Security scanner mode",
+        "label": {
+          "en": "Security scanner mode",
+          "es-es": "Security scanner mode",
+          "ja": "Security scanner mode",
+          "ms": "Security scanner mode",
+          "pt-br": "Security scanner mode",
+          "ru": "Security scanner mode",
+          "ko": "Security scanner mode",
+          "zh-Hant": "安全扫描模式",
+          "zh": "安全扫描模式",
+          "tr": "Security scanner mode"
+        },
+        "type": "text",
+        "default": "upload",
+        "required": false
+      },
+      {
+        "envKey": "SKILLHUB_DOWNLOAD_ANON_COOKIE_SECRET",
+        "labelZh": "匿名下载 Cookie 密钥",
+        "labelEn": "Anonymous download cookie secret (auto-generated when empty)",
+        "label": {
+          "en": "Anonymous download cookie secret (auto-generated when empty)",
+          "es-es": "Anonymous download cookie secret (auto-generated when empty)",
+          "ja": "Anonymous download cookie secret (auto-generated when empty)",
+          "ms": "Anonymous download cookie secret (auto-generated when empty)",
+          "pt-br": "Anonymous download cookie secret (auto-generated when empty)",
+          "ru": "Anonymous download cookie secret (auto-generated when empty)",
+          "ko": "Anonymous download cookie secret (auto-generated when empty)",
+          "zh-Hant": "匿名下载 Cookie 密钥",
+          "zh": "匿名下载 Cookie 密钥",
+          "tr": "Anonymous download cookie secret (auto-generated when empty)"
+        },
+        "type": "password",
+        "default": "",
+        "required": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "skillhub",
+  "tags": [
+    "工具"
+  ],
+  "title": "skillhub",
+  "description": "skillhub",
+  "additionalProperties": {
+    "key": "skillhub",
+    "name": "skillhub",
+    "tags": [
+      "Tool"
+    ],
+    "type": "tool",
+    "limit": 1,
+    "crossVersionUpdate": false,
+    "shortDescZh": "AI 智能体技能库：发布、扫描、发现与分享可复用技能包",
+    "shortDescEn": "Agent skill registry to publish, scan, discover and share skill packages",
+    "architectures": [
+      "amd64",
+      "arm64"
+    ],
+    "description": {
+      "en": "Agent skill registry to publish, scan, discover and share reusable skill packages across your organization.",
+      "es-es": "Agent skill registry to publish, scan, discover and share reusable skill packages across your organization.",
+      "ja": "Agent skill registry to publish, scan, discover and share reusable skill packages across your organization.",
+      "ms": "Agent skill registry to publish, scan, discover and share reusable skill packages across your organization.",
+      "pt-br": "Agent skill registry to publish, scan, discover and share reusable skill packages across your organization.",
+      "ru": "Agent skill registry to publish, scan, discover and share reusable skill packages across your organization.",
+      "ko": "Agent skill registry to publish, scan, discover and share reusable skill packages across your organization.",
+      "zh-Hant": "AI 智能體技能庫：發布、掃描、發現與分享可復用技能包",
+      "zh": "AI 智能体技能库：发布、扫描、发现与分享可复用技能包",
+      "tr": "Agent skill registry to publish, scan, discover and share reusable skill packages across your organization."
+    }
+  }
+}
