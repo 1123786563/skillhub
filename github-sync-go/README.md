@@ -42,6 +42,10 @@ docker compose -p skillhub-staging -f docker-compose.yml -f docker-compose.stagi
 | `SKILLHUB_GITHUB_SYNC_SERVICE_TOKEN` | Go 调用 Java 的服务身份 | 必填，至少 32 字符；Java 的 `SKILLHUB_GITHUB_SYNC_SERVICE_TOKENS` 须包含它。 |
 | `SKILLHUB_GITHUB_SYNC_TEMP_ROOT` | 受限临时目录 | 必填绝对路径；镜像默认 `/var/lib/skillhub-github-sync`。同一目录一次只能供一个 Go 进程使用。 |
 | `SKILLHUB_GITHUB_SYNC_DISCOVERY_WORKERS` / `SKILLHUB_GITHUB_SYNC_REPOSITORY_WORKERS` | 两类工作池并发数 | 各 1。 |
+| `SKILLHUB_GITHUB_SYNC_REGISTRY_WORKERS` | 注册表（REGISTRY_SYNC）工作池并发数 | 1。 |
+| `SKILLHUB_GITHUB_SYNC_REGISTRY_MIN_REQUEST_INTERVAL` | 对注册表上游（目录与下载）请求的最小间隔，不含 Java 内部调用 | `500ms`；可为 0。 |
+| `SKILLHUB_GITHUB_SYNC_REGISTRY_ALLOWED_HOSTS` | 注册表目录 API 允许主机（精确 host[:port]，逗号分隔） | `api.skillhub.cn`。 |
+| `SKILLHUB_GITHUB_SYNC_REGISTRY_DOWNLOAD_ALLOWED_HOSTS` | 注册表下载 302 跳转目标允许主机 | `skillhub-1388575217.cos.accelerate.myqcloud.com`。 |
 | `SKILLHUB_GITHUB_SYNC_POLL_INTERVAL` | 无任务或领取失败后的轮询间隔 | `5s`。 |
 | `SKILLHUB_GITHUB_SYNC_MAX_WORKSPACE_BYTES` | 单仓库工作目录预算 | Compose/Helm 默认 512 MiB。 |
 | `SKILLHUB_GITHUB_SYNC_TOTAL_WORKSPACE_BYTES` | 所有仓库 worker 的总预算 | Compose/Helm 默认 512 MiB。 |
@@ -51,7 +55,7 @@ docker compose -p skillhub-staging -f docker-compose.yml -f docker-compose.stagi
 
 Compose 从 `.env.release` 中的 `SKILLHUB_GITHUB_SYNC_HTTP_PROXY`、`SKILLHUB_GITHUB_SYNC_HTTPS_PROXY`、`SKILLHUB_GITHUB_SYNC_NO_PROXY` 显式注入对应标准代理变量；staging 覆盖文件也使用这三个宿主变量。留空时不会自动继承宿主机的代理配置。Helm 使用 `githubSync.httpProxy`、`githubSync.httpsProxy`、`githubSync.noProxy`。
 
-镜像提供 `GET /health/live`、`GET /health/ready` 和 `GET /metrics`，端口为 8090。就绪状态要求发现池和仓库池都曾成功访问 Java 领取接口。`/metrics` 只暴露固定种类的低基数计数，不包含服务密钥或 Skill 正文。
+镜像提供 `GET /health/live`、`GET /health/ready` 和 `GET /metrics`，端口为 8090。就绪状态要求发现池、仓库池和注册表池都曾成功访问 Java 领取接口。`/metrics` 只暴露固定种类的低基数计数，不包含服务密钥或 Skill 正文。
 
 运行镜像使用 `tini` 作为 PID 1，以回收 Git 子进程并转发停止信号；应避免直接由 Go 充当 PID 1 时无法完整回收 Git 子进程。停止 Go 后，Java 保存的租约和逐包检查点供下一实例续跑。
 

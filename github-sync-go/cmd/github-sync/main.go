@@ -77,6 +77,7 @@ func main() {
 	}
 	counters.DiscoveryReady.Store(false)
 	counters.RepositoryReady.Store(false)
+	counters.RegistryReady.Store(false)
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = server.Shutdown(shutdown)
@@ -99,7 +100,8 @@ func healthHandler(counters *worker.Counters) http.Handler {
 		response.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /health/ready", func(response http.ResponseWriter, _ *http.Request) {
-		if !counters.DiscoveryReady.Load() || !counters.RepositoryReady.Load() {
+		if !counters.DiscoveryReady.Load() || !counters.RepositoryReady.Load() ||
+			!counters.RegistryReady.Load() {
 			response.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -109,10 +111,13 @@ func healthHandler(counters *worker.Counters) http.Handler {
 		response.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		fmt.Fprintf(response, "skillhub_github_sync_claims_total{kind=\"discovery\"} %d\n", counters.DiscoveryClaims.Load())
 		fmt.Fprintf(response, "skillhub_github_sync_claims_total{kind=\"repository\"} %d\n", counters.RepositoryClaims.Load())
+		fmt.Fprintf(response, "skillhub_github_sync_claims_total{kind=\"registry\"} %d\n", counters.RegistryClaims.Load())
 		fmt.Fprintf(response, "skillhub_github_sync_errors_total{kind=\"discovery\"} %d\n", counters.DiscoveryErrors.Load())
 		fmt.Fprintf(response, "skillhub_github_sync_errors_total{kind=\"repository\"} %d\n", counters.RepositoryErrors.Load())
+		fmt.Fprintf(response, "skillhub_github_sync_errors_total{kind=\"registry\"} %d\n", counters.RegistryErrors.Load())
 		fmt.Fprintf(response, "skillhub_github_sync_active_tasks{kind=\"discovery\"} %d\n", counters.DiscoveryActive.Load())
 		fmt.Fprintf(response, "skillhub_github_sync_active_tasks{kind=\"repository\"} %d\n", counters.RepositoryActive.Load())
+		fmt.Fprintf(response, "skillhub_github_sync_active_tasks{kind=\"registry\"} %d\n", counters.RegistryActive.Load())
 	})
 	return mux
 }
@@ -127,6 +132,9 @@ func loadConfig() (config, error) {
 		return config{}, err
 	}
 	if settings.Pool.RepositoryWorkers, err = positiveInt("SKILLHUB_GITHUB_SYNC_REPOSITORY_WORKERS", 1); err != nil {
+		return config{}, err
+	}
+	if settings.Pool.RegistryWorkers, err = positiveInt("SKILLHUB_GITHUB_SYNC_REGISTRY_WORKERS", 1); err != nil {
 		return config{}, err
 	}
 	if settings.Pool.Discovery.MaxPagesPerLease, err = positiveInt("SKILLHUB_GITHUB_SYNC_MAX_PAGES_PER_LEASE", 20); err != nil {
@@ -144,6 +152,19 @@ func loadConfig() (config, error) {
 	}
 	settings.Pool.Repository.TempRoot = os.Getenv("SKILLHUB_GITHUB_SYNC_TEMP_ROOT")
 	settings.Pool.Repository.AllowedS3Hosts = splitHosts(os.Getenv("SKILLHUB_GITHUB_SYNC_ALLOWED_S3_HOSTS"))
+	settings.Pool.Registry.TempRoot = settings.Pool.Repository.TempRoot
+	// Registry uploads settle through the same ingestion storage as GitHub packages.
+	settings.Pool.Registry.AllowedS3Hosts = settings.Pool.Repository.AllowedS3Hosts
+	settings.Pool.Registry.MinRequestInterval, err = time.ParseDuration(valueOrDefault(
+		"SKILLHUB_GITHUB_SYNC_REGISTRY_MIN_REQUEST_INTERVAL", "500ms"))
+	if err != nil || settings.Pool.Registry.MinRequestInterval < 0 {
+		return config{}, errors.New("invalid registry minimum request interval")
+	}
+	settings.Pool.Registry.AllowedHosts = splitHosts(valueOrDefault(
+		"SKILLHUB_GITHUB_SYNC_REGISTRY_ALLOWED_HOSTS", "api.skillhub.cn"))
+	settings.Pool.Registry.DownloadAllowedHosts = splitHosts(valueOrDefault(
+		"SKILLHUB_GITHUB_SYNC_REGISTRY_DOWNLOAD_ALLOWED_HOSTS",
+		"skillhub-1388575217.cos.accelerate.myqcloud.com"))
 	settings.Pool.Repository.MaxWorkspaceBytes, err = positiveBytes("SKILLHUB_GITHUB_SYNC_MAX_WORKSPACE_BYTES")
 	if err != nil {
 		return config{}, err

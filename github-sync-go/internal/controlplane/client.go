@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -400,6 +401,41 @@ func (c *Client) ReportRegistryCursor(ctx context.Context, taskID string,
 	}
 	if status != http.StatusNoContent {
 		return errors.New("internal API did not acknowledge the registry cursor")
+	}
+	return nil
+}
+
+// CompleteRegistry closes a registry scan window. lastPage is the last fully
+// finished catalog page and upstreamTotal the catalog size snapshot Java
+// persists for its next scheduling round. A deferred window may carry a retry
+// time; Java supplies its own short backoff when omitted.
+func (c *Client) CompleteRegistry(ctx context.Context, taskID string, lease LeaseProof,
+	lastPage int, complete bool, retryAt time.Time, upstreamTotal int) error {
+	if taskID == "" || lastPage < 1 || upstreamTotal < 0 || (complete && !retryAt.IsZero()) ||
+		(!retryAt.IsZero() && !retryAt.After(time.Now())) {
+		return errors.New("invalid registry completion")
+	}
+	coverage := "INCOMPLETE"
+	if complete {
+		coverage = "COMPLETE"
+	}
+	request := map[string]any{
+		"lease": lease, "coverage": coverage, "pathCheckpoint": strconv.Itoa(lastPage),
+		"upstreamTotal": upstreamTotal,
+	}
+	if !retryAt.IsZero() {
+		request["retryAt"] = retryAt
+	}
+	var response struct {
+		Status string `json:"status"`
+	}
+	_, err := c.post(ctx, "/tasks/"+url.PathEscape(taskID)+"/complete", request, &response)
+	if err != nil {
+		return err
+	}
+	if (complete && response.Status != "ACQUISITION_COMPLETE") ||
+		(!complete && response.Status != "RETRY_WAIT") {
+		return errors.New("internal API returned inconsistent registry status")
 	}
 	return nil
 }

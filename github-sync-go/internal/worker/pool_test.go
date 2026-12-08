@@ -32,7 +32,7 @@ func TestDefaultWorkerPoolAdvertisesOfficialLifecycle(t *testing.T) {
 			w.WriteHeader(400)
 			return
 		}
-		want := []string{controlplane.OfficialDiscoveryCapability, controlplane.OfficialCheckpointCapability, controlplane.OfficialPauseCapability, controlplane.OfficialOwnerCapability, controlplane.PlatformPauseCapability}
+		want := []string{controlplane.OfficialDiscoveryCapability, controlplane.OfficialCheckpointCapability, controlplane.OfficialPauseCapability, controlplane.OfficialOwnerCapability, controlplane.PlatformPauseCapability, controlplane.RegistrySyncCapability}
 		if len(body.Capabilities) != len(want) {
 			t.Errorf("capabilities=%v", body.Capabilities)
 		}
@@ -65,18 +65,21 @@ func TestDefaultWorkerPoolAdvertisesOfficialLifecycle(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(ctx, control, PoolConfig{DiscoveryWorkers: 1, RepositoryWorkers: 1, PollInterval: time.Second, Discovery: DiscoveryLimits{MaxPagesPerLease: 10}, Repository: RepositoryLimits{MaxWorkspaceBytes: 1}}, &Counters{})
+		done <- Run(ctx, control, PoolConfig{DiscoveryWorkers: 1, RepositoryWorkers: 1,
+			RegistryWorkers: 1, PollInterval: time.Second, Discovery: DiscoveryLimits{MaxPagesPerLease: 10},
+			Repository: RepositoryLimits{MaxWorkspaceBytes: 1},
+			Registry:   RegistryLimits{DownloadAllowedHosts: []string{"storage.example.com"}}}, &Counters{})
 	}()
 	seen := map[string]bool{}
-	for len(seen) < 3 {
+	for len(seen) < 4 {
 		select {
 		case kind := <-observed:
 			seen[kind] = true
 		case <-ctx.Done():
-			t.Fatal("default pool did not send heartbeat and both claims")
+			t.Fatal("default pool did not send heartbeat and all three claims")
 		}
 	}
-	if !seen["heartbeat"] || !seen["DISCOVERY"] || !seen["REPOSITORY_SYNC"] {
+	if !seen["heartbeat"] || !seen["DISCOVERY"] || !seen["REPOSITORY_SYNC"] || !seen["REGISTRY_SYNC"] {
 		t.Fatalf("unexpected pool requests %v", seen)
 	}
 	cancel()
