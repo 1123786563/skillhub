@@ -282,8 +282,42 @@ func TestExecuteRegistryContinuesAfterPaywalledSkill(t *testing.T) {
 	if len(java.reports) != 1 || java.reports[0]["skillPath"] != "free-skill" {
 		t.Fatalf("only the payable skill is delivered: %+v", java.reports)
 	}
-	if java.completion["coverage"] != "INCOMPLETE" || java.completion["pathCheckpoint"] != "1" {
-		t.Fatalf("a paywalled skill must defer the batch: %v", java.completion)
+	// R10: the window was fully walked, so the batch completes even with a deferred
+	// skill. An INCOMPLETE report would restart this window forever: RETRY_WAIT counts
+	// as in-progress, so no new round could ever be scheduled (livelock).
+	if java.completion["coverage"] != "COMPLETE" || java.completion["pathCheckpoint"] != "1" {
+		t.Fatalf("a fully walked window must complete despite the deferral: %v", java.completion)
+	}
+}
+
+// TestExecuteRegistryCompletesWhenLastPageSkillDefers is the livelock regression: a
+// permanent 402 on the final page of a multi-page window must not force the batch back
+// to RETRY_WAIT reclaiming the same cursor. Coverage COMPLETE is what Java maps to
+// ACQUISITION_COMPLETE, letting RegistryScanSchedulerTask schedule the next round
+// (countInProgress only counts PENDING/LEASED/RETRY_WAIT); the deferred skill is
+// re-admitted there because its check finds no delivered ingestion.
+func TestExecuteRegistryCompletesWhenLastPageSkillDefers(t *testing.T) {
+	upstream := &registryUpstreamStub{pages: map[int]string{
+		1: registryPageBody(4, "a"),
+		2: registryPageBody(4, "paid-skill", "z")}, archive: []byte("zip"),
+		paywalled: map[string]bool{"paid-skill": true}}
+	upstreamServer := httptest.NewServer(upstream.handler(t))
+	defer upstreamServer.Close()
+	java := &registryJavaStub{}
+	if err := runRegistryProcess(t, java.handler(t), registryTask(upstreamServer.URL, 1, 2, 1),
+		upstreamServer.URL, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(upstream.downloads) != 3 || upstream.downloads[0] != "a" ||
+		upstream.downloads[1] != "paid-skill" || upstream.downloads[2] != "z" {
+		t.Fatalf("the batch must keep walking the window past the 402: %v", upstream.downloads)
+	}
+	if len(java.cursors) != 2 || java.cursors[0] != 1 || java.cursors[1] != 2 {
+		t.Fatalf("every finished page must persist its cursor: %v", java.cursors)
+	}
+	if java.completion["coverage"] != "COMPLETE" || java.completion["pathCheckpoint"] != "2" ||
+		java.completion["upstreamTotal"] != float64(4) {
+		t.Fatalf("a permanent 402 on the final page must still complete: %v", java.completion)
 	}
 }
 

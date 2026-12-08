@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -38,7 +39,11 @@ func ExecuteRegistry(ctx context.Context, control *controlplane.Client,
 // ProcessRegistry walks the claim's page window, downloading only catalog
 // entries the Java baseline diff flagged as changed. All progress lives in
 // Java: one cursor report per finished page and one completion carrying the
-// last finished page.
+// last finished page. A fully walked window always completes (ruling R10),
+// even with deferred skills: an INCOMPLETE report would restart the same
+// window forever because RETRY_WAIT counts as in-progress and no new round
+// is ever scheduled. Each deferred skill is re-admitted by the next round's
+// skill check, which requires a delivered ingestion to skip.
 func ProcessRegistry(ctx context.Context, control *controlplane.Client,
 	task *controlplane.ClaimedTask, limits RegistryLimits) error {
 	if task == nil || task.Kind != "REGISTRY_SYNC" || task.Registry == nil || control == nil ||
@@ -67,7 +72,8 @@ func ProcessRegistry(ctx context.Context, control *controlplane.Client,
 		}
 		lastUpstream = time.Now()
 	}
-	failedSkills := false
+	delivered := 0
+	deferred := 0
 	upstreamTotal := 0
 	lastFinishedPage := 0
 	for page := window.CursorPage; page <= window.PageTo; page++ {
@@ -100,26 +106,36 @@ func ProcessRegistry(ctx context.Context, control *controlplane.Client,
 				}
 				// Java's registry completion has no deferral reason field; the
 				// retry schedule alone carries the backpressure cooldown.
+				slog.Info("Registry scan window deferred", "task", task.TaskID,
+					"delivered", delivered, "deferred", deferred)
 				return control.CompleteRegistry(ctx, task.TaskID, task.Lease,
 					lastFinishedPage, false, time.Now().Add(15*time.Minute), upstreamTotal)
 			}
 			if err != nil {
 				return err
 			}
-			failedSkills = failedSkills || failed
+			if failed {
+				deferred++
+			} else {
+				delivered++
+			}
 		}
 		if err := control.ReportRegistryCursor(ctx, task.TaskID, task.Lease, page); err != nil {
 			return err
 		}
 		lastFinishedPage = page
 	}
+	slog.Info("Registry scan window finished", "task", task.TaskID,
+		"delivered", delivered, "deferred", deferred)
 	return control.CompleteRegistry(ctx, task.TaskID, task.Lease,
-		lastFinishedPage, !failedSkills, time.Time{}, upstreamTotal)
+		lastFinishedPage, true, time.Time{}, upstreamTotal)
 }
 
 // processRegistrySkill acquires and delivers one changed catalog entry. A
 // true return means the skill failed in a way that defers only itself
-// (PAYWALLED, NOT_DOWNLOADABLE, delivery failure); the batch continues.
+// (PAYWALLED, NOT_DOWNLOADABLE, delivery failure); the window keeps walking
+// and completes (R10), so the Warn line is the only ops signal that this
+// skill waits for the next round's re-admission.
 func processRegistrySkill(ctx context.Context, control *controlplane.Client,
 	task *controlplane.ClaimedTask, limits RegistryLimits, upstream *http.Client,
 	skill controlplane.RegistrySkill, maxBytes int64, throttle func()) (bool, error) {
@@ -140,6 +156,8 @@ func processRegistrySkill(ctx context.Context, control *controlplane.Client,
 		if registry.ClassifyDownloadError(err) == "UPSTREAM_UNAVAILABLE" {
 			return false, err
 		}
+		slog.Warn("Registry skill deferred", "slug", skill.Slug,
+			"classification", registry.ClassifyDownloadError(err))
 		return true, nil
 	}
 	// The registry has no commit identity; the artifact digest is the sentinel.
@@ -157,6 +175,8 @@ func processRegistrySkill(ctx context.Context, control *controlplane.Client,
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
+		slog.Warn("Registry skill deferred", "slug", skill.Slug,
+			"classification", "DELIVERY_FAILED")
 		return true, nil
 	}
 	return false, nil

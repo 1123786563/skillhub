@@ -3108,7 +3108,7 @@ class GithubSyncHttpIngestionInteropTest {
     }
 
     @Test
-    void registrySyncPaywalledSkillDefersBatchWhileOthersDeliver() throws Exception {
+    void registrySyncPaywalledSkillDefersItselfWhileOthersDeliver() throws Exception {
         settleLeftoverRegistryBatches();
         String namespace = "anthropic";
         try (RegistryUpstreamStub upstream = new RegistryUpstreamStub()) {
@@ -3127,9 +3127,11 @@ class GithubSyncHttpIngestionInteropTest {
             Map<String, Object> batch = jdbc.queryForMap("""
                     SELECT status, retry_at, failure_reason FROM registry_sync_task WHERE id = ?
                     """, taskId);
-            assertThat(batch.get("status")).isEqualTo("RETRY_WAIT");
-            assertThat(((Timestamp) batch.get("retry_at")).toInstant()).isAfter(Instant.now());
-            // Per-skill deferral reasons stay in the worker (Task 9 design); Java sees the retry schedule.
+            // R10: the fully walked window completes even with the deferral — an
+            // INCOMPLETE report would restart this window forever (livelock). The
+            // paywalled skill is re-admitted by the next round's R8 delivery check.
+            assertThat(batch.get("status")).isEqualTo("ACQUISITION_COMPLETE");
+            assertThat(batch.get("retry_at")).isNull();
             assertThat(batch.get("failure_reason")).isNull();
             assertThat(jdbc.queryForObject("""
                     SELECT count(*) FROM github_sync_package_ingestion WHERE task_id = ?
@@ -3147,7 +3149,7 @@ class GithubSyncHttpIngestionInteropTest {
     }
 
     @Test
-    void registrySyncOversizedPackageDefersBatchWhileOthersDeliver() throws Exception {
+    void registrySyncOversizedPackageDefersItselfWhileOthersDeliver() throws Exception {
         settleLeftoverRegistryBatches();
         String namespace = "anthropic";
         try (RegistryUpstreamStub upstream = new RegistryUpstreamStub()) {
@@ -3163,8 +3165,9 @@ class GithubSyncHttpIngestionInteropTest {
             Map<String, Object> batch = jdbc.queryForMap("""
                     SELECT status, retry_at FROM registry_sync_task WHERE id = ?
                     """, taskId);
-            assertThat(batch.get("status")).isEqualTo("RETRY_WAIT");
-            assertThat(((Timestamp) batch.get("retry_at")).toInstant()).isAfter(Instant.now());
+            // R10: the fully walked window completes despite the per-skill deferral.
+            assertThat(batch.get("status")).isEqualTo("ACQUISITION_COMPLETE");
+            assertThat(batch.get("retry_at")).isNull();
             assertThat(jdbc.queryForObject("""
                     SELECT count(*) FROM github_sync_package_ingestion WHERE task_id = ?
                       AND skill_path = 'small-skill' AND status = 'RECEIVED'
