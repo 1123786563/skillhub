@@ -60,6 +60,18 @@
 水位数值仅展示字段格式，不是建议默认值。新部署时两组水位为 `null`，Java 拒绝新的逐包采集准入；管理员应结合试运行的待审数量、包大小、对象存储和审核能力决定实际水位。水位要求 `0 ≤ low < high`；候选预算要求 `1 ≤ candidatePerLeaseLimit ≤ candidatePendingLimit`，并限制为 10000/100000 以内。数据库初始候选预算分别为 100 和 1000，试运行后可调整。`candidatePendingLimit` 限制单 namespace 中排队或正在验证的候选仓库总数，`candidatePerLeaseLimit` 是单次发现租约的新增上限。读取与修改均使用项目统一的 `ApiResponse` 包装；`globalPaused` 是执行状态，不由此接口直接写入。
 当前响应还包含 `globalUnresolvedCount`、`platformUnresolvedCount`、`platformPendingCandidateCount` 和 `platformPaused`。前两项沿用新包准入使用的去重口径，按最新未解决 `(namespace, repository ID, Skill 路径)` 计数，并包含仍持有效租约的包准入占位；候选数量只统计 `@github` 下的 `PENDING`、`VALIDATING`，与候选水位口径一致。`platformPaused` 是 `@github` namespace 的准入暂停状态，与 `globalPaused` 分开显示。平台页面每 30 秒重读这些运行值；它们是观察时刻的快照，不保证多个计数在并发写入下完全同时。
 
+## 注册表上游来源
+
+注册表上游（skillhub.cn）的目录扫描与 `@github` 平台采集相互独立。V150 迁移预置一行 `https://api.skillhub.cn` 来源，初始 `PAUSED`；接口只能对已有行启停，不能新建来源。以下接口要求平台 `SUPER_ADMIN`，返回项目统一 `ApiResponse`，写入沿用 Web 会话 CSRF 并记录操作者、新旧状态的审计。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/v1/admin/github-sync/registry/source` | 列出注册表来源的 `sourceId`、`baseUrl`、`status`（`ENABLED`/`PAUSED`）、`scanIntervalMinutes`、`batchPages` 与最近目录总数 `lastTotal`。 |
+| `PUT` | `/api/v1/admin/github-sync/registry/source/status` | 以 `{"sourceId":1,"status":"ENABLED"}` 启用，或以 `"PAUSED"` 暂停；未知状态、未知来源或缺失字段分别返回业务错误与 400。 |
+| `GET` | `/api/v1/admin/github-sync/registry/scans` | 查看各来源扫描进度：`totalPages`、`inProgress` 与 `completed`。 |
+
+`totalPages` 与 `completed` 只描述最近一轮扫描：调度器每轮从 `page_from = 1` 的批次开始插入且不并轮插入，该批次时间即轮边界；`inProgress` 统计所有仍开放的批次（`PENDING`、`LEASED`、`RETRY_WAIT`），旧轮遗留的未完成窗口不会被隐藏。`completed` 只表示采集批次结束，不代表 Java 摄入或审核已完成；单个技能因付费、不可下载或交付失败被延后时，批次仍按完成结算，被延后的技能由下一轮扫描按交付校验重新准入。
+
 ## 自动发现配置
 
 以下接口要求平台 `SUPER_ADMIN`，所有写入均记审计；返回体为项目统一 `ApiResponse`。
