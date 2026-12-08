@@ -298,6 +298,11 @@ class JdbcRegistrySyncTaskRepositoryTest {
         assertThat(snapshot.totalPages()).isEqualTo(300);
         assertThat(snapshot.startedAt()).isAfter(Instant.now().minusSeconds(60));
 
+        var sourceRepository = new JdbcRegistrySourceRepository(jdbc);
+        assertThat(sourceRepository.findById(sourceId).orElseThrow().lastTotal()).isZero();
+        assertThat(sourceRepository.recordLastTotal(sourceId, 257566)).isTrue();
+        assertThat(sourceRepository.findById(sourceId).orElseThrow().lastTotal()).isEqualTo(257566);
+
         long emptySource = jdbc.queryForObject("""
                 INSERT INTO registry_source (base_url, status)
                 VALUES ('https://registry-empty.example', 'ENABLED') RETURNING id

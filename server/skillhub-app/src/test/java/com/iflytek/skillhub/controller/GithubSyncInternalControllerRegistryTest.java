@@ -205,6 +205,37 @@ class GithubSyncInternalControllerRegistryTest {
     }
 
     @Test
+    void completeWithUpstreamTotalPersistsSourceSnapshot() throws Exception {
+        long sourceId = enabledSource();
+        pendingTask(sourceId);
+        JsonNode claimed = claimRegistry();
+        UUID taskId = UUID.fromString(claimed.get("taskId").asText());
+        String lease = mapper.writeValueAsString(claimed.get("lease"));
+
+        // Absent upstreamTotal leaves the persisted snapshot untouched.
+        mockMvc.perform(post("/internal/github-sync/v1/tasks/" + taskId + "/complete")
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lease\":" + lease + ",\"coverage\":\"INCOMPLETE\",\"pathCheckpoint\":\"5\"}"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT last_total FROM registry_source WHERE id = ?",
+                Integer.class, sourceId)).isZero();
+
+        jdbc.update("UPDATE registry_sync_task SET retry_at = CURRENT_TIMESTAMP - interval '1 second' WHERE id = ?", taskId);
+        JsonNode resumed = claimRegistry();
+
+        mockMvc.perform(post("/internal/github-sync/v1/tasks/" + taskId + "/complete")
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lease\":" + mapper.writeValueAsString(resumed.get("lease"))
+                                + ",\"coverage\":\"COMPLETE\",\"pathCheckpoint\":\"10\",\"upstreamTotal\":257566}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACQUISITION_COMPLETE"));
+        assertThat(jdbc.queryForObject("SELECT last_total FROM registry_source WHERE id = ?",
+                Integer.class, sourceId)).isEqualTo(257566);
+    }
+
+    @Test
     void failWithoutRetryAtStillWritesNonNullRetryAt() throws Exception {
         long sourceId = enabledSource();
         pendingTask(sourceId);

@@ -32,17 +32,20 @@ public class RegistrySyncLeaseService {
 
     private final RegistrySyncTaskRepository tasks;
     private final RegistrySkillCheckService skillCheck;
+    private final RegistrySourceRepository sources;
     private final Duration leaseDuration;
     private final SecureRandom random = new SecureRandom();
 
     public RegistrySyncLeaseService(RegistrySyncTaskRepository tasks,
                                     RegistrySkillCheckService skillCheck,
+                                    RegistrySourceRepository sources,
                                     @Value("${skillhub.github-sync.lease-duration:PT5M}") Duration leaseDuration) {
         if (leaseDuration.isNegative() || leaseDuration.isZero()) {
             throw new IllegalArgumentException("GitHub sync lease duration must be positive");
         }
         this.tasks = tasks;
         this.skillCheck = skillCheck;
+        this.sources = sources;
         this.leaseDuration = leaseDuration;
     }
 
@@ -109,12 +112,15 @@ public class RegistrySyncLeaseService {
 
     @Transactional
     public boolean complete(UUID taskId, long generation, String token, int lastPage,
-                            boolean complete, Instant retryAt) {
+                            boolean complete, Instant retryAt, Integer upstreamTotal) {
         if (!validLease(taskId, generation, token)) {
             return false;
         }
         if (lastPage < 1) {
             throw new IllegalArgumentException("pathCheckpoint must be a positive page number");
+        }
+        if (upstreamTotal != null && upstreamTotal < 0) {
+            throw new IllegalArgumentException("upstreamTotal must not be negative");
         }
         Instant now = Instant.now();
         if (complete && retryAt != null) {
@@ -126,7 +132,13 @@ public class RegistrySyncLeaseService {
         if (!retryAt.isAfter(now)) {
             throw new IllegalArgumentException("retryAt must be in the future");
         }
-        return tasks.complete(taskId, generation, hash(token), lastPage, complete, retryAt, now);
+        boolean accepted = tasks.complete(taskId, generation, hash(token), lastPage, complete, retryAt, now);
+        if (accepted && upstreamTotal != null) {
+            // The worker is the only caller that sees the upstream total; persist its snapshot
+            // (0 allowed: forces the probe again) for the next scheduler round.
+            tasks.findSourceIdByTask(taskId).ifPresent(sourceId -> sources.recordLastTotal(sourceId, upstreamTotal));
+        }
+        return accepted;
     }
 
     @Transactional

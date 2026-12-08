@@ -30,7 +30,7 @@ class RegistryScanSchedulerTaskTest {
 
     @Test
     void pausedSourceIsNotScheduled() {
-        sources.add(source(1, "PAUSED"));
+        sources.add(source(1, "PAUSED", 257566));
 
         scheduler.scheduleScanRounds();
 
@@ -39,7 +39,7 @@ class RegistryScanSchedulerTaskTest {
 
     @Test
     void firstRoundSendsASinglePageProbe() {
-        sources.add(source(1, "ENABLED"));
+        sources.add(source(1, "ENABLED", 0));
         tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0, null);
 
         scheduler.scheduleScanRounds();
@@ -48,26 +48,34 @@ class RegistryScanSchedulerTaskTest {
     }
 
     @Test
-    void roundSplitsPreviousCoverageIntoBatchPageRanges() {
-        sources.add(source(1, "ENABLED"));
-        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(300,
+    void smallCatalogFitsOneClampedBatch() {
+        sources.add(source(1, "ENABLED", 300));
+        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0,
                 Instant.now().minus(Duration.ofMinutes(2000)));
 
         scheduler.scheduleScanRounds();
 
-        assertThat(tasks.inserted).containsExactly(
-                new Batch(1, 1, 50, 100),
-                new Batch(1, 51, 100, 100),
-                new Batch(1, 101, 150, 100),
-                new Batch(1, 151, 200, 100),
-                new Batch(1, 201, 250, 100),
-                new Batch(1, 251, 300, 100));
+        // 300 skills -> ceil(300/100) = 3 pages -> one batch, page_to clamped to the last real page.
+        assertThat(tasks.inserted).containsExactly(new Batch(1, 1, 3, 100));
+    }
+
+    @Test
+    void fullCatalogSplitsIntoFiftyPageBatches() {
+        sources.add(source(1, "ENABLED", 257566));
+        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0,
+                Instant.now().minus(Duration.ofMinutes(2000)));
+
+        scheduler.scheduleScanRounds();
+
+        assertThat(tasks.inserted).hasSize(52);
+        assertThat(tasks.inserted.getFirst()).isEqualTo(new Batch(1, 1, 50, 100));
+        assertThat(tasks.inserted.getLast()).isEqualTo(new Batch(1, 2551, 2576, 100));
     }
 
     @Test
     void inFlightRoundBlocksNewBatches() {
-        sources.add(source(1, "ENABLED"));
-        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(300,
+        sources.add(source(1, "ENABLED", 257566));
+        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0,
                 Instant.now().minus(Duration.ofMinutes(2000)));
         tasks.inProgress = 1;
 
@@ -78,8 +86,8 @@ class RegistryScanSchedulerTaskTest {
 
     @Test
     void auditBackpressureBlocksNewBatches() {
-        sources.add(source(1, "ENABLED"));
-        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(300,
+        sources.add(source(1, "ENABLED", 257566));
+        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0,
                 Instant.now().minus(Duration.ofMinutes(2000)));
         capacityGate.allow = false;
 
@@ -90,16 +98,16 @@ class RegistryScanSchedulerTaskTest {
 
     @Test
     void scanIntervalNotElapsedBlocksNewRound() {
-        sources.add(source(1, "ENABLED"));
-        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(300, Instant.now());
+        sources.add(source(1, "ENABLED", 257566));
+        tasks.snapshot = new RegistrySyncTaskRepository.RoundSnapshot(0, Instant.now());
 
         scheduler.scheduleScanRounds();
 
         assertThat(tasks.inserted).isEmpty();
     }
 
-    private RegistrySource source(long id, String status) {
-        return new RegistrySource(id, "https://api.skillhub.cn", status, 1440, 50,
+    private RegistrySource source(long id, String status, int lastTotal) {
+        return new RegistrySource(id, "https://api.skillhub.cn", status, 1440, 50, lastTotal,
                 Instant.EPOCH, Instant.EPOCH);
     }
 
@@ -130,6 +138,11 @@ class RegistryScanSchedulerTaskTest {
         @Override
         public boolean updateStatus(long sourceId, String status) {
             return true;
+        }
+
+        @Override
+        public boolean recordLastTotal(long sourceId, int lastTotal) {
+            throw new UnsupportedOperationException();
         }
     }
 

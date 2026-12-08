@@ -11,4 +11,7 @@ public interface RegistrySourceRepository {
 
     /** @return whether the source existed and its status was updated */
     boolean updateStatus(long sourceId, String status);
+
+    /** @return whether the source existed and the upstream skill count snapshot was stored */
+    boolean recordLastTotal(long sourceId, int lastTotal);
 }

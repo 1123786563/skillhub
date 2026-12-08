@@ -42,7 +42,7 @@ class AdminRegistrySyncControllerTest {
     @Test
     void getSourceReturnsSourcesForSuperAdmin() throws Exception {
         when(registrySources.sources()).thenReturn(List.of(
-                new RegistrySourceResponse(1, "https://api.skillhub.cn", "PAUSED", 1440, 50)));
+                new RegistrySourceResponse(1, "https://api.skillhub.cn", "PAUSED", 1440, 50, 257566)));
 
         mockMvc.perform(get("/api/v1/admin/github-sync/registry/source")
                         .with(authentication(superAdminAuth())))
@@ -56,7 +56,7 @@ class AdminRegistrySyncControllerTest {
     @Test
     void updateStatusDelegatesEnableToService() throws Exception {
         when(registrySources.updateStatus(eq(1L), eq("ENABLED"), eq("admin"), any()))
-                .thenReturn(new RegistrySourceResponse(1, "https://api.skillhub.cn", "ENABLED", 1440, 50));
+                .thenReturn(new RegistrySourceResponse(1, "https://api.skillhub.cn", "ENABLED", 1440, 50, 257566));
 
         mockMvc.perform(put("/api/v1/admin/github-sync/registry/source/status")
                         .with(authentication(superAdminAuth()))

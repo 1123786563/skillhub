@@ -77,6 +77,26 @@ class RegistryUpstreamSourceMigrationTest {
                 .doesNotThrowAnyException();
     }
 
+    @Test
+    void lastTotalColumnArrivesNotNullDefaultingToZero() {
+        var fixture = beforeRegistryMigration("registry_source_last_total");
+
+        migrate(fixture.source(), fixture.schema(), "149");
+
+        assertThat(fixture.jdbc().queryForObject("""
+                SELECT is_nullable FROM information_schema.columns
+                WHERE table_schema = ? AND table_name = 'registry_source' AND column_name = 'last_total'
+                """, String.class, fixture.schema())).isEqualTo("NO");
+        assertThat(fixture.jdbc().queryForObject("""
+                SELECT column_default FROM information_schema.columns
+                WHERE table_schema = ? AND table_name = 'registry_source' AND column_name = 'last_total'
+                """, String.class, fixture.schema())).contains("0");
+        fixture.jdbc().update(
+                "INSERT INTO registry_source (base_url) VALUES ('https://api.skillhub.cn')");
+        assertThat(fixture.jdbc().queryForObject(
+                "SELECT last_total FROM registry_source", Integer.class)).isZero();
+    }
+
     private Fixture beforeRegistryMigration(String schema) {
         var admin = new JdbcTemplate(new DriverManagerDataSource(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));

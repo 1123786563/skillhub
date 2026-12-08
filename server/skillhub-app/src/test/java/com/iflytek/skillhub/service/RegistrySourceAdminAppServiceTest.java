@@ -30,13 +30,14 @@ class RegistrySourceAdminAppServiceTest {
 
     @Test
     void updateStatusWritesStatusAndAuditsTheChange() {
-        sources.add(new RegistrySource(1, "https://api.skillhub.cn", "PAUSED", 1440, 50,
+        sources.add(new RegistrySource(1, "https://api.skillhub.cn", "PAUSED", 1440, 50, 257566,
                 Instant.EPOCH, Instant.EPOCH));
 
         RegistrySourceResponse response = service.updateStatus(1, "ENABLED", "admin",
                 new AuditRequestContext("127.0.0.1", "agent"));
 
         assertThat(response.status()).isEqualTo("ENABLED");
+        assertThat(response.lastTotal()).isEqualTo(257566);
         assertThat(sources.all.get(0).status()).isEqualTo("ENABLED");
         assertThat(sources.statusUpdates).containsExactly(new StatusUpdate(1, "ENABLED"));
         assertThat(audits.saved).hasSize(1);
@@ -94,12 +95,17 @@ class RegistrySourceAdminAppServiceTest {
                 if (all.get(i).id() == sourceId) {
                     RegistrySource previous = all.get(i);
                     all.set(i, new RegistrySource(previous.id(), previous.baseUrl(), status,
-                            previous.scanIntervalMinutes(), previous.batchPages(),
+                            previous.scanIntervalMinutes(), previous.batchPages(), previous.lastTotal(),
                             previous.createdAt(), previous.updatedAt()));
                     return true;
                 }
             }
             return false;
+        }
+
+        @Override
+        public boolean recordLastTotal(long sourceId, int lastTotal) {
+            throw new UnsupportedOperationException();
         }
     }
 

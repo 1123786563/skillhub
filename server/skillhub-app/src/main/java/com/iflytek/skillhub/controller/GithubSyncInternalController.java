@@ -296,7 +296,7 @@ public class GithubSyncInternalController {
             if (request.pathResults() != null || request.incompleteSubtrees() != null
                     || request.pathCheckpoint() != null || request.discoveryCheckpoint() != null
                     || request.retryAt() != null || request.deferralReason() != null
-                    || request.githubQuota() != null) {
+                    || request.githubQuota() != null || request.upstreamTotal() != null) {
                 return unsupportedCoverage();
             }
             if (leases.completeHeadOnly(taskId, request.lease().generation(),
@@ -306,7 +306,7 @@ public class GithubSyncInternalController {
             return staleLease();
         }
         if ("COMPLETE".equals(request.coverage()) || "INCOMPLETE".equals(request.coverage())) {
-            if (request.githubQuota() != null) {
+            if (request.githubQuota() != null || request.upstreamTotal() != null) {
                 return unsupportedCoverage();
             }
             if (request.discoveryCheckpoint() != null) {
@@ -369,7 +369,7 @@ public class GithubSyncInternalController {
         }
         int lastPage = Integer.parseInt(request.pathCheckpoint());
         return registryLeases.complete(taskId, request.lease().generation(), request.lease().token(),
-                        lastPage, complete, request.retryAt())
+                        lastPage, complete, request.retryAt(), request.upstreamTotal())
                 ? ResponseEntity.ok(new CompleteResponse(complete ? "ACQUISITION_COMPLETE" : "RETRY_WAIT"))
                 : staleLease();
     }
@@ -520,7 +520,7 @@ public class GithubSyncInternalController {
                                   List<String> incompleteSubtrees, String pathCheckpoint,
                                   List<GithubRepositoryPathResult> pathResults,
                                   String discoveryCheckpoint, GithubSyncDeferralReason deferralReason,
-                                  JsonNode githubQuota, Instant retryAt) {}
+                                  JsonNode githubQuota, Instant retryAt, Integer upstreamTotal) {}
     public record CompleteResponse(String status) {}
     public record FailRequest(LeaseProof lease, GithubSyncFailureReason reason, Instant retryAt,
                               CredentialQuotaRequest githubQuota, String detail) {}

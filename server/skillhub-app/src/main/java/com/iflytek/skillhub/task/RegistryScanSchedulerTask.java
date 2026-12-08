@@ -16,8 +16,9 @@ import java.time.Instant;
 /**
  * Schedules registry catalog scan rounds: when an ENABLED source has no batch in progress
  * and its scan interval has elapsed, one round of PENDING page-range batches is inserted.
- * The first round is a single-page probe; later rounds reuse the page coverage recorded by
- * the previous round's task rows.
+ * Rounds split {@code ceil(lastTotal / pageSize)} pages (the upstream skill count reported by
+ * the worker on complete, persisted as registry_source.last_total); a zero snapshot falls
+ * back to a single-page probe.
  */
 @Component
 public class RegistryScanSchedulerTask {
@@ -63,8 +64,9 @@ public class RegistryScanSchedulerTask {
         if (!capacityGate.allowsFullAcquisition(management.registryCatalogNamespaceId(), now)) {
             return 0;
         }
-        // shortcut: coverage cannot grow past the probe until upstream totals are persisted (task-5 report)
-        int totalPages = lastRound.totalPages() > 0 ? lastRound.totalPages() : 1;
+        // lastTotal is the upstream skill count reported by the worker on complete (0 = unknown → probe).
+        int totalPages = source.lastTotal() > 0
+                ? (source.lastTotal() + PAGE_SIZE - 1) / PAGE_SIZE : 1;
         int batches = 0;
         for (int pageFrom = 1; pageFrom <= totalPages; pageFrom += source.batchPages()) {
             tasks.insertBatch(source.id(), pageFrom,

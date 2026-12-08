@@ -38,7 +38,8 @@ public class RegistrySourceAdminAppService {
     public List<RegistrySourceResponse> sources() {
         return sources.findAll().stream()
                 .map(source -> new RegistrySourceResponse(source.id(), source.baseUrl(),
-                        source.status(), source.scanIntervalMinutes(), source.batchPages()))
+                        source.status(), source.scanIntervalMinutes(), source.batchPages(),
+                        source.lastTotal()))
                 .toList();
     }
 
@@ -64,6 +65,6 @@ public class RegistrySourceAdminAppService {
                         .put("previousStatus", previous.status())
                         .put("status", status).build());
         return new RegistrySourceResponse(sourceId, previous.baseUrl(), status,
-                previous.scanIntervalMinutes(), previous.batchPages());
+                previous.scanIntervalMinutes(), previous.batchPages(), previous.lastTotal());
     }
 }

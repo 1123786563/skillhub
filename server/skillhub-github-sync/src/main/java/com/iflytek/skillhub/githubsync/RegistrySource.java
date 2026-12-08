@@ -9,5 +9,6 @@ public record RegistrySource(
         String status,
         int scanIntervalMinutes,
         int batchPages,
+        int lastTotal,
         Instant createdAt,
         Instant updatedAt) {}
