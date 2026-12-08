@@ -38,6 +38,10 @@ public class GithubSyncPublicationAppService {
         if (!publications.lockAndVerify(claim, Instant.now())) {
             return;
         }
+        if (claim.registrySlug() != null) {
+            publishRegistryPackage(claim);
+            return;
+        }
         var currentTarget = publications.currentTarget(claim);
         if (currentTarget.newerAcquisition()) {
             if (!publications.superseded(claim, Instant.now())) {
@@ -126,5 +130,30 @@ public class GithubSyncPublicationAppService {
         }
         publications.recordOutcome(claim, result.skillId(), result.version().getId(),
                 result.newSkill(), Instant.now());
+    }
+
+    /**
+     * Registry-coordinate packages publish into their catalog namespace without a GitHub
+     * source: no source binding, ignore patterns or path moves apply, and the published
+     * ingestion history of the registry coordinate provides the expected Skill identity.
+     */
+    private void publishRegistryPackage(GithubSyncPublicationRepository.ClaimedPublication claim)
+            throws IOException {
+        var target = publications.registryTarget(claim);
+        if (claim.contentSha256().equals(target.contentSha256())) {
+            if (!publications.noChange(claim, Instant.now())) {
+                throw new IllegalStateException("Registry publication lease changed");
+            }
+            return;
+        }
+        SkillPublishService.PublishResult result = archives.withValidatedEntries(
+                claim.objectKey(), claim.sizeBytes(), claim.archiveSha256(), claim.skillPath(),
+                claim.contentSha256(), (validation, entries) -> skills.publishGithubSyncFromEntries(
+                        claim.namespaceSlug(), entries, SkillVisibility.valueOf(claim.visibility()),
+                        claim.id(), validation.contentSha256(), target.skillId()));
+        if (!publications.registryReadyForReview(claim, result.skillId(), result.version().getId(),
+                Instant.now())) {
+            throw new IllegalStateException("Registry publication lease changed");
+        }
     }
 }

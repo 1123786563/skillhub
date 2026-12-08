@@ -59,7 +59,8 @@ public class JdbcGithubSyncPublicationRepository implements GithubSyncPublicatio
                        ingestion.object_key, ingestion.size_bytes,
                        ingestion.sha256 AS archive_sha256, ingestion.content_sha256,
                        binding.skill_id AS expected_skill_id,
-                       ingestion.publication_attempts
+                       ingestion.publication_attempts,
+                       ingestion.registry_namespace, ingestion.registry_slug
                 FROM github_sync_package_ingestion ingestion
                 JOIN namespace ON namespace.id = ingestion.namespace_id
                 LEFT JOIN github_source_binding source
@@ -79,7 +80,8 @@ public class JdbcGithubSyncPublicationRepository implements GithubSyncPublicatio
                 result.getString("object_key"), result.getLong("size_bytes"),
                 result.getString("archive_sha256"), result.getString("content_sha256"),
                 result.getObject("expected_skill_id", Long.class),
-                result.getInt("publication_attempts"))) : Optional.empty(), id);
+                result.getInt("publication_attempts"),
+                result.getString("registry_namespace"), result.getString("registry_slug"))) : Optional.empty(), id);
     }
 
     @Override
@@ -175,6 +177,29 @@ public class JdbcGithubSyncPublicationRepository implements GithubSyncPublicatio
 
     @Override
     @Transactional
+    public CurrentTarget registryTarget(ClaimedPublication claim) {
+        // Registry coordinates have no source binding; the published ingestion history is the linkage.
+        return jdbc.query("""
+                SELECT prior.published_skill_id AS skill_id, prior.content_sha256
+                FROM github_sync_package_ingestion claimed
+                LEFT JOIN LATERAL (
+                    SELECT published.published_skill_id, published.content_sha256
+                    FROM github_sync_package_ingestion published
+                    WHERE published.registry_namespace = claimed.registry_namespace
+                      AND published.registry_slug = claimed.registry_slug
+                      AND published.published_skill_id IS NOT NULL
+                      AND published.id <> claimed.id
+                    ORDER BY published.updated_at DESC, published.id DESC
+                    LIMIT 1) prior ON TRUE
+                WHERE claimed.id = ?
+                """, result -> result.next()
+                ? new CurrentTarget(result.getObject("skill_id", Long.class),
+                        result.getString("content_sha256"), false, false)
+                : new CurrentTarget(null, null, false, false), claim.id());
+    }
+
+    @Override
+    @Transactional
     public boolean superseded(ClaimedPublication claim, Instant now) {
         return settle(claim, "SUPERSEDED", null, null, now);
     }
@@ -189,15 +214,7 @@ public class JdbcGithubSyncPublicationRepository implements GithubSyncPublicatio
     @Override
     @Transactional
     public boolean readyForReview(ClaimedPublication claim, Long skillId, Long versionId, Instant now) {
-        int updated = jdbc.update("""
-                UPDATE github_sync_package_ingestion
-                SET status = 'READY_FOR_REVIEW', publication_token = NULL,
-                    publication_expires_at = NULL, publication_retry_at = NULL,
-                    published_skill_id = ?, published_version_id = ?,
-                    last_error_code = NULL, updated_at = ?
-                WHERE id = ? AND status = 'VALIDATED' AND publication_token = ?
-                """, skillId, versionId, Timestamp.from(now), claim.id(), claim.token());
-        if (updated != 1) {
+        if (!settleReadyForReview(claim, skillId, versionId, now)) {
             return false;
         }
         record BindingRevision(long id, int revision) {}
@@ -270,6 +287,45 @@ public class JdbcGithubSyncPublicationRepository implements GithubSyncPublicatio
                 """, Timestamp.from(now), claim.namespaceId(), claim.repositoryId(),
                 claim.skillPath(), skillId, claim.id());
         return true;
+    }
+
+    @Override
+    @Transactional
+    public boolean registryReadyForReview(ClaimedPublication claim, Long skillId, Long versionId,
+                                          Instant now) {
+        if (!settleReadyForReview(claim, skillId, versionId, now)) {
+            return false;
+        }
+        // Same content-revision semantics as the binding path (V107): a Skill counts its
+        // own content changes, and publication only creates a version for changed content.
+        if (jdbc.update("""
+                UPDATE skill_version
+                SET github_sync_revision = COALESCE((
+                        SELECT MAX(prior.github_sync_revision) + 1
+                        FROM skill_version prior WHERE prior.skill_id = ?), 1)
+                WHERE id = ? AND skill_id = ? AND github_sync_ingestion_id = ?
+                """, skillId, versionId, skillId, claim.id()) != 1) {
+            throw new IllegalStateException("Registry Skill version changed while assigning content revision");
+        }
+        jdbc.update("""
+                UPDATE github_sync_package_ingestion
+                SET status = 'SUPERSEDED', updated_at = ?
+                WHERE registry_namespace = ? AND registry_slug = ? AND id <> ?
+                  AND status IN ('READY_FOR_REVIEW', 'BLOCKED')
+                """, Timestamp.from(now), claim.registryNamespace(), claim.registrySlug(), claim.id());
+        return true;
+    }
+
+    private boolean settleReadyForReview(ClaimedPublication claim, Long skillId, Long versionId,
+                                         Instant now) {
+        return jdbc.update("""
+                UPDATE github_sync_package_ingestion
+                SET status = 'READY_FOR_REVIEW', publication_token = NULL,
+                    publication_expires_at = NULL, publication_retry_at = NULL,
+                    published_skill_id = ?, published_version_id = ?,
+                    last_error_code = NULL, updated_at = ?
+                WHERE id = ? AND status = 'VALIDATED' AND publication_token = ?
+                """, skillId, versionId, Timestamp.from(now), claim.id(), claim.token()) == 1;
     }
 
     @Override

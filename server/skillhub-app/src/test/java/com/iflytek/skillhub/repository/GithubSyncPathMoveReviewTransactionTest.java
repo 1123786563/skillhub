@@ -195,7 +195,7 @@ class GithubSyncPathMoveReviewTransactionTest {
     private GithubSyncPublicationRepository.ClaimedPublication claimFor(UUID ingestion) {
         return jdbc.query("SELECT i.*,s.id AS source_id FROM github_sync_package_ingestion i JOIN github_source_binding s ON s.namespace_id=i.namespace_id AND s.repository_id=i.repository_id WHERE i.id=?", result -> {
             result.next();
-            return new GithubSyncPublicationRepository.ClaimedPublication(ingestion, result.getObject("publication_token", UUID.class), result.getLong("namespace_id"), "fixture", result.getLong("repository_id"), result.getLong("source_id"), result.getString("skill_path"), "ACTIVE", "NAMESPACE_ONLY", result.getString("object_key"), 1, result.getString("sha256"), result.getString("content_sha256"), null, 1);
+            return new GithubSyncPublicationRepository.ClaimedPublication(ingestion, result.getObject("publication_token", UUID.class), result.getLong("namespace_id"), "fixture", result.getLong("repository_id"), result.getLong("source_id"), result.getString("skill_path"), "ACTIVE", "NAMESPACE_ONLY", result.getString("object_key"), 1, result.getString("sha256"), result.getString("content_sha256"), null, 1, null, null);
         }, ingestion);
     }
     private String status(String table, Object id) {

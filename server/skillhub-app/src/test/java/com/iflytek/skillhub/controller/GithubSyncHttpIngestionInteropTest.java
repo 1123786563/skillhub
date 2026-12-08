@@ -990,7 +990,7 @@ class GithubSyncHttpIngestionInteropTest {
         var expiredPublicationClaim = new GithubSyncPublicationRepository.ClaimedPublication(
                 UUID.fromString(ingestionId), expiredPublicationToken, namespaceId, "github",
                 10001, sourceId, SKILL_PATH, "ACTIVE", "PUBLIC", "", archive.length,
-                digest, "0".repeat(64), null, 1);
+                digest, "0".repeat(64), null, 1, null, null);
         assertThat(publications.noChange(expiredPublicationClaim, Instant.now())).isFalse();
         publicationTask.publishValidated();
         Long versionId = jdbc.queryForObject("""
