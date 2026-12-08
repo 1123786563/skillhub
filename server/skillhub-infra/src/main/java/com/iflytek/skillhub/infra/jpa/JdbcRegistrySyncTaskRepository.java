@@ -198,6 +198,27 @@ public class JdbcRegistrySyncTaskRepository implements RegistrySyncTaskRepositor
     }
 
     @Override
+    public void insertBatch(long sourceId, int pageFrom, int pageTo, int pageSize) {
+        if (pageFrom < 1 || pageTo < pageFrom || pageSize < 1) {
+            throw new IllegalArgumentException("Registry scan batch must be a positive page range");
+        }
+        jdbc.update("""
+                INSERT INTO registry_sync_task (id, source_id, page_from, page_to, page_size, status)
+                VALUES (?, ?, ?, ?, ?, 'PENDING')
+                """, UUID.randomUUID(), sourceId, pageFrom, pageTo, pageSize);
+    }
+
+    @Override
+    public RoundSnapshot lastRoundSnapshot(long sourceId) {
+        return jdbc.queryForObject("""
+                SELECT COALESCE(MAX(page_to), 0) AS total_pages, MAX(created_at) AS started_at
+                FROM registry_sync_task WHERE source_id = ?
+                """, (result, row) -> new RoundSnapshot(result.getInt("total_pages"),
+                result.getTimestamp("started_at") == null
+                        ? null : result.getTimestamp("started_at").toInstant()), sourceId);
+    }
+
+    @Override
     public Optional<Long> findSourceIdByTask(UUID taskId) {
         return jdbc.query("SELECT source_id FROM registry_sync_task WHERE id = ?",
                 result -> result.next() ? Optional.of(result.getLong(1)) : Optional.empty(), taskId);

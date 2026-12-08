@@ -281,4 +281,28 @@ class JdbcRegistrySyncTaskRepositoryTest {
         assertThat(repository.findSourceIdByTask(taskId)).contains(sourceId);
         assertThat(repository.findSourceIdByTask(UUID.randomUUID())).isEmpty();
     }
+
+    @Test
+    void insertBatchPersistsPendingRangeAndSnapshotReadsPreviousRound() {
+        long sourceId = enabledSource();
+        var repository = new JdbcRegistrySyncTaskRepository(jdbc);
+
+        repository.insertBatch(sourceId, 251, 300, 100);
+
+        assertThat(jdbc.queryForList("""
+                        SELECT page_from || '-' || page_to || '-' || page_size || '-' || status
+                        FROM registry_sync_task WHERE source_id = ?
+                        """, String.class, sourceId))
+                .containsExactly("251-300-100-PENDING");
+        var snapshot = repository.lastRoundSnapshot(sourceId);
+        assertThat(snapshot.totalPages()).isEqualTo(300);
+        assertThat(snapshot.startedAt()).isAfter(Instant.now().minusSeconds(60));
+
+        long emptySource = jdbc.queryForObject("""
+                INSERT INTO registry_source (base_url, status)
+                VALUES ('https://registry-empty.example', 'ENABLED') RETURNING id
+                """, Long.class);
+        assertThat(repository.lastRoundSnapshot(emptySource).totalPages()).isZero();
+        assertThat(repository.lastRoundSnapshot(emptySource).startedAt()).isNull();
+    }
 }

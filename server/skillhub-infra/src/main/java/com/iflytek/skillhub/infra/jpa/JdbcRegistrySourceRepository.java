@@ -21,14 +21,27 @@ public class JdbcRegistrySourceRepository implements RegistrySourceRepository {
                 SELECT id, base_url, status, scan_interval_minutes, batch_pages,
                        created_at, updated_at
                 FROM registry_source WHERE status = 'ENABLED' ORDER BY id
-                """, (result, row) -> new RegistrySource(
+                """, this::mapSource);
+    }
+
+    @Override
+    public List<RegistrySource> findAll() {
+        return jdbc.query("""
+                SELECT id, base_url, status, scan_interval_minutes, batch_pages,
+                       created_at, updated_at
+                FROM registry_source ORDER BY id
+                """, this::mapSource);
+    }
+
+    private RegistrySource mapSource(java.sql.ResultSet result, int row) throws java.sql.SQLException {
+        return new RegistrySource(
                 result.getLong("id"),
                 result.getString("base_url"),
                 result.getString("status"),
                 result.getInt("scan_interval_minutes"),
                 result.getInt("batch_pages"),
                 result.getTimestamp("created_at").toInstant(),
-                result.getTimestamp("updated_at").toInstant()));
+                result.getTimestamp("updated_at").toInstant());
     }
 
     @Override

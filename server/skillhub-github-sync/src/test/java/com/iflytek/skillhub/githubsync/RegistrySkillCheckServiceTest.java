@@ -70,6 +70,16 @@ class RegistrySkillCheckServiceTest {
         }
 
         @Override
+        public void insertBatch(long sourceId, int pageFrom, int pageTo, int pageSize) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public RoundSnapshot lastRoundSnapshot(long sourceId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public GithubPackageAdmissionResult admitPackage(UUID taskId, long leaseGeneration,
                 String leaseTokenHash, String commitSha, String skillPath, Instant now) {
             throw new UnsupportedOperationException();
