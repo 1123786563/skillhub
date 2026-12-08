@@ -18,6 +18,8 @@ Go 的发现、仓库树枚举、逐包采集、续租和回报代码已接入�
 
 平台 `@github` 的全部采集还受独立 `platform-pause/v1` 控制：Java 保存暂停意图，Go 在请求安全点及目标5秒观察间隔检查，停止外部工作并完成清理后由执行线程确认。暂停中不是已停止，离线与租约过期不能代替确认；TEAM不受平台开关控制。Java已接收的包可继续校验和审核，恢复不重置检查点或各入口独立启停。部署需配套升级Java/Go，操作见[管理员手册](../docs/github-sync-operations.md#平台暂停与恢复)，协议见[内部接口第9节](../docs/api/github-sync-internal.md#9-平台github采集安全暂停)。
 
+第三个工作池执行 `REGISTRY_SYNC` 注册表上游批次，与发现/仓库池同进程并列（`SKILLHUB_GITHUB_SYNC_REGISTRY_WORKERS`，默认 1），领取与心跳声明 `registry-sync/v1`。执行器按任务窗口逐页拉取目录（仅 `SKILLHUB_GITHUB_SYNC_REGISTRY_ALLOWED_HOSTS` 内主机、最小请求间隔限速），逐条调用 Java 的差异门控，仅对判定需要采集的条目跟随 302 下载（跳转目标仅限 `SKILLHUB_GITHUB_SYNC_REGISTRY_DOWNLOAD_ALLOWED_HOSTS`），随后复用准入→预签名 PUT→逐包回报链路，回报携带上游 `sourceVersion`、不携带 `sourceTag`；每完成一页上报游标，结算携带最后完成页号与 `upstreamTotal`。五项受控端到端场景（含付费/超限条目延后、能力门控与平台暂停后从游标恢复）已在 `GithubSyncHttpIngestionInteropTest` 通过；真实上游全量扫描、staging 试运行与长期容量未验证。协议见[内部接口第10节](../docs/api/github-sync-internal.md#10-注册表上游任务合同)。
+
 ## 构建与启动
 
 ```bash

@@ -4,6 +4,7 @@ info:
   version: 1.0.0
   description: |
     Java 控制面供 Go 采集服务使用的设计合同；任务领取、续租、发现批次、规则预览、凭证下发与额度/失效回报、逐包准入、上传、摄入回报、失败诊断及仓库结算已分阶段实现。
+    注册表上游（REGISTRY_SYNC）批次与逐技能差异门控已实现并通过受控联调；见第10节配套MD。
     仅机器身份可调用。响应中的 GitHub token、租约令牌和上传 URL 均是敏感数据，不得写入日志或持久任务。
     官方深度探索扩展已接入 Java/Go 运行时；验证入口与限制见 openspec/changes/add-github-skill-sync/verification.md，接口定义本身不代表部署验收通过。
     1.x 允许向响应新增可选字段，不改变既有字段、状态和错误含义；未知主版本由 Java 拒绝。
@@ -37,9 +38,9 @@ paths:
   /tasks/claim:
     post:
       operationId: claimGithubSyncTask
-      summary: 原子领取一个发现或仓库任务
+      summary: 原子领取一个发现、仓库或注册表任务
       x-official-claim-status: implemented-controlled-runtime-partially-verified
-      description: 官方能力、结果接收、暂停及时间分片已接线并完成受控联调；生产Go声明四项官方能力及platform-pause/v1。平台任务统一要求暂停能力，TEAM规则不变。
+      description: 官方能力、结果接收、暂停及时间分片已接线并完成受控联调；生产Go声明四项官方能力及platform-pause/v1。平台任务统一要求暂停能力，TEAM规则不变。REGISTRY_SYNC批次按注册表来源状态与平台暂停门控领取，无GitHub凭证。
       parameters:
         - $ref: '#/components/parameters/RequestId'
       requestBody:
@@ -58,7 +59,7 @@ paths:
                     minLength: 1
                     maxLength: 128
                   x-implementation-status: implemented-controlled-runtime-partially-verified
-                  description: 缺省为空；平台任务必须声明platform-pause/v1，官方任务还须具备全部requiredCapabilities。TEAM沿用原任务能力要求。未知能力不报错、不视为支持。
+                  description: 缺省为空；平台任务必须声明platform-pause/v1，官方任务还须具备全部requiredCapabilities。REGISTRY_SYNC任务必须声明registry-sync/v1和platform-pause/v1。TEAM沿用原任务能力要求。未知能力不报错、不视为支持。
                 workerId:
                   type: string
                   maxLength: 128
@@ -68,8 +69,8 @@ paths:
                   enum: [1]
                 kind:
                   type: string
-                  enum: [DISCOVERY, REPOSITORY_SYNC]
-                  description: 发现池与仓库池分别领取，避免已领取任务在另一类工作池内等待。
+                  enum: [DISCOVERY, REPOSITORY_SYNC, REGISTRY_SYNC]
+                  description: 发现池、仓库池与注册表池分别领取，避免已领取任务在另一类工作池内等待。
       responses:
         '200':
           description: 已领取任务；GitHub 凭证仅出现在本次响应中。
@@ -102,6 +103,63 @@ paths:
                   leaseExpiresAt: { type: string, format: date-time }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tasks/{taskId}/registry-skill-check:
+    post:
+      operationId: checkGithubRegistrySkill
+      summary: 逐条上报注册表目录条目并做差异门控
+      x-implementation-status: implemented-controlled-runtime-partially-verified
+      description: 仅REGISTRY_SYNC任务使用。Java按稳定摘要upsert注册表基线：新增或摘要变化返回registrySkip=false且baselineChanged=true；摘要未变但同版本尚无已交付摄入时返回registrySkip=false且baselineChanged=false（缺失交付重试）；摘要未变且同版本已存在摄入行才返回registrySkip=true，此时只刷新last_seen_at，Go不得再下载。version缺失的条目没有可靠摄入信号，每轮都重新准入。见配套MD第10节的R8语义与哨兵坐标。
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lease, registrySkill]
+              properties:
+                lease: { $ref: '#/components/schemas/LeaseProof' }
+                registrySkill: { $ref: '#/components/schemas/RegistrySkillPayload' }
+      responses:
+        '200':
+          description: 差异判定已持久化；registrySkip=true只是跳过下载，不代表审核或发布状态。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [registrySkip, baselineChanged]
+                properties:
+                  registrySkip: { type: boolean, description: true=基线未变且同版本已有交付摄入，跳过下载；false=需要采集该包。 }
+                  baselineChanged: { type: boolean, description: true=本条插入或更新了基线摘要；false=仅缺失交付重试。 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tasks/{taskId}/registry-cursor:
+    post:
+      operationId: reportGithubRegistryCursor
+      summary: 上报注册表批次已完成的最后页号
+      x-implementation-status: implemented-controlled-runtime-partially-verified
+      description: 仅REGISTRY_SYNC任务使用。Go每完成一页（该页所有条目已判定或交付）调用一次；Java在有效租约内原子持久cursor_page，作为中断续跑与平台暂停恢复的进度。不推进页区间边界。
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lease, cursorPage]
+              properties:
+                lease: { $ref: '#/components/schemas/LeaseProof' }
+                cursorPage: { type: integer, minimum: 1, description: 本批次内刚处理完的页号；Java只校验为正整数，落在pageFrom..pageTo窗口内由Go保证。 }
+      responses:
+        '204': { description: 游标已持久化；Java按当前租约直接覆盖保存页号，不提供单调性防护，Go须按页递增上报。 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
   /tasks/{taskId}/repository-metadata:
     post:
@@ -383,6 +441,12 @@ paths:
                 sizeBytes: { type: integer, format: int64, minimum: 1 }
                 sha256: { $ref: '#/components/schemas/Sha256' }
                 sourceTag: { $ref: '#/components/schemas/SourceTag' }
+                sourceVersion:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  x-implementation-status: implemented-controlled-runtime-partially-verified
+                  description: 仅REGISTRY_SYNC任务回报的上游version字符串，作为摄入审计坐标；GitHub任务省略。空白或超过64字符按400 INVALID_REQUEST拒收。注册表坐标与上游下载URL由Java按来源配置推导，不采信Go上送的任何URL。
       responses:
         '202':
           description: 摄入记录已持久化；并非内容校验、审核或发布成功。相同业务键与摘要重放返回原 ingestionId。
@@ -401,7 +465,10 @@ paths:
   /tasks/{taskId}/complete:
     post:
       operationId: completeGithubSyncTask
-      summary: 结算一次发现或仓库采集任务
+      summary: 结算一次发现、仓库或注册表采集任务
+      description: |
+        REGISTRY_SYNC分支只接受coverage COMPLETE或INCOMPLETE：pathCheckpoint携带本批已完成的最后页号（1-9位纯数字、不得前导零，复用既有字段），COMPLETE不得携带retryAt，INCOMPLETE须携带未来retryAt（缺省时Java按60秒退避补默认）。observedCommitSha、pathResults、incompleteSubtrees、discoveryCheckpoint、deferralReason、githubQuota在注册表分支一律拒绝（422 COVERAGE_UNSUPPORTED）。
+        可选upstreamTotal（>=0）是worker观测的上游技能总数，Java持久到registry_source.last_total供下一轮调度切页；0或缺省表示未知，下一轮改用单页探测。GitHub与发现分支携带非空upstreamTotal同样返回422 COVERAGE_UNSUPPORTED。
       parameters:
         - $ref: '#/components/parameters/TaskId'
         - $ref: '#/components/parameters/RequestId'
@@ -427,6 +494,7 @@ paths:
     post:
       operationId: failGithubSyncTask
       summary: 分类报告无法完成的任务
+      description: REGISTRY_SYNC任务只接受UPSTREAM_UNAVAILABLE、PAYWALLED或NOT_DOWNLOADABLE，且不得携带githubQuota（400 INVALID_REQUEST）；detail诊断码不参与注册表失败记录。retryAt缺省时Java按60秒退避补默认。
       parameters:
         - $ref: '#/components/parameters/TaskId'
         - $ref: '#/components/parameters/RequestId'
@@ -566,7 +634,7 @@ paths:
       operationId: getGithubPlatformTaskControl
       summary: 读取平台采集暂停意图
       x-implementation-status: implemented
-      description: 仅受platform-pause/v1控制的平台任务；TEAM不受此开关控制。lease过期不代表已停止，旧epoch不得覆盖当前状态。
+      description: 仅受platform-pause/v1控制的平台任务（含REGISTRY_SYNC，按skillhub-cn目录控制行）；TEAM不受此开关控制。lease过期不代表已停止，旧epoch不得覆盖当前状态。
       parameters:
       - $ref: '#/components/parameters/TaskId'
       - $ref: '#/components/parameters/RequestId'
@@ -596,7 +664,7 @@ paths:
       operationId: acknowledgeGithubPlatformTaskPause
       summary: 安全停止后确认平台采集暂停
       x-implementation-status: implemented
-      description: 仅受platform-pause/v1控制的平台任务；TEAM不受此开关控制。lease过期不代表已停止，旧epoch不得覆盖当前状态。
+      description: 仅受platform-pause/v1控制的平台任务（含REGISTRY_SYNC）；TEAM不受此开关控制。注册表批次确认暂停时释放本批ACTIVE准入并把任务置回PENDING，恢复后从已持久页游标续扫。lease过期不代表已停止，旧epoch不得覆盖当前状态。
       parameters:
       - $ref: '#/components/parameters/TaskId'
       - $ref: '#/components/parameters/RequestId'
@@ -721,6 +789,7 @@ components:
           enum:
           - DISCOVERY
           - REPOSITORY_SYNC
+          - REGISTRY_SYNC
         discoveryCheckpoint:
           type: string
           nullable: true
@@ -728,7 +797,7 @@ components:
           description: 发现任务最后持久确认游标；从未接收批次时为null。
         repositoryProgress:
           $ref: '#/components/schemas/PlatformRepositoryProgress'
-      description: 仓库任务提交repositoryProgress，发现任务提交discoveryCheckpoint。过期租约仅可凭捕获proof确认停止，不写新进度；具体校验见配套MD。
+      description: 仓库任务提交repositoryProgress，发现任务提交discoveryCheckpoint，REGISTRY_SYNC任务提交kind=REGISTRY_SYNC与全空repositoryProgress（observedCommitSha/pathCheckpoint为null、两数组为空，discoveryCheckpoint为null）；注册表进度就是已持久页游标。过期租约仅可凭捕获proof确认停止，不写新进度；具体校验见配套MD。
     PlatformRepositoryProgress:
       type: object
       additionalProperties: false
@@ -816,14 +885,15 @@ components:
         token: { type: string, minLength: 1, description: 敏感租约令牌，不得记录。 }
     ClaimedTask:
       type: object
-      required: [taskId, runId, kind, lease, leaseExpiresAt, namespaceId]
+      required: [taskId, kind, lease, leaseExpiresAt]
+      description: 响应按NON_NULL序列化；runId、namespaceId仅GitHub任务返回，REGISTRY_SYNC任务省略并携带registry块。
       properties:
         taskId: { type: string, format: uuid }
-        runId: { type: string, format: uuid }
-        kind: { type: string, enum: [DISCOVERY, REPOSITORY_SYNC] }
+        runId: { type: string, format: uuid, description: 仅发现/仓库任务返回；REGISTRY_SYNC无运行身份。 }
+        kind: { type: string, enum: [DISCOVERY, REPOSITORY_SYNC, REGISTRY_SYNC] }
         mode: { type: string, enum: [FULL, HEAD_ONLY], description: 仅仓库任务使用。 }
-        namespaceId: { type: integer, format: int64, minimum: 1 }
-        sourceId: { type: integer, format: int64, minimum: 1, description: 已登记仓库任务使用。 }
+        namespaceId: { type: integer, format: int64, minimum: 1, description: 仅发现/仓库任务返回；注册表包统一发布到skillhub-cn目录namespace。 }
+        sourceId: { type: integer, format: int64, minimum: 1, description: 已登记仓库任务为github_source行；REGISTRY_SYNC任务为registry_source行。 }
         lease: { $ref: '#/components/schemas/LeaseProof' }
         leaseExpiresAt: { type: string, format: date-time }
         platformControlVersion: { type: integer, format: int64, minimum: 1, nullable: true, description: 仅受平台采集控制的任务返回，须协商platform-pause/v1。 }
@@ -839,6 +909,9 @@ components:
           x-implementation-status: implemented-controlled-runtime-partially-verified
         discovery: { $ref: '#/components/schemas/DiscoverySnapshot' }
         repository: { $ref: '#/components/schemas/RepositorySnapshot' }
+        registry:
+          $ref: '#/components/schemas/RegistryTaskResponse'
+          x-implementation-status: implemented-controlled-runtime-partially-verified
         credential:
           type: object
           description: 可选的系统级公开 API 凭证，仅在 claim 响应临时下发；无凭证则匿名。
@@ -930,6 +1003,34 @@ components:
           maxItems: 64
           items: { type: string, maxLength: 1024 }
           description: 任务创建时的来源级追加目录前缀，仅供 Go 采集优化；Java 按当前规则复核。候选忽略不剔除父包文件。
+    RegistryTaskResponse:
+      type: object
+      required: [baseUrl, pageFrom, pageTo, pageSize]
+      description: 仅REGISTRY_SYNC任务返回的扫描批次窗口。cursorPage在Java尚未持久任何游标时缺省，续跑从max(pageFrom,cursorPage)开始。Go访问baseUrl及下载302跳转前均按部署允许主机名单校验。
+      x-implementation-status: implemented-controlled-runtime-partially-verified
+      properties:
+        baseUrl: { type: string, maxLength: 512, description: 注册表来源的API基址，如https://api.skillhub.cn。 }
+        pageFrom: { type: integer, minimum: 1, description: 本批次页区间起点（含）。 }
+        pageTo: { type: integer, minimum: 1, description: 本批次页区间终点（含）。 }
+        pageSize: { type: integer, minimum: 1, description: 上游列表固定页大小，当前为100。 }
+        cursorPage: { type: integer, minimum: 1, nullable: true, description: Java已确认完成的最后页号；首次领取缺省。 }
+    RegistrySkillPayload:
+      type: object
+      required: [namespace, slug]
+      description: 一条上游目录条目的映射快照；raw为原样JSON对象文本，是真实出处。Java按稳定字段（name/描述/版本/类别/tags）计算SHA-256摘要判定变更，churn指标不参与。namespace与slug缺失按400拒收；raw非法JSON同样400。
+      x-implementation-status: implemented-controlled-runtime-partially-verified
+      properties:
+        namespace: { type: string, minLength: 1, maxLength: 256, description: 上游namespace（canonicalName）。 }
+        slug: { type: string, minLength: 1, maxLength: 256, description: 上游技能slug，同时作为包采集的skillPath哨兵坐标。 }
+        name: { type: string, maxLength: 512 }
+        description: { type: string, nullable: true }
+        descriptionZh: { type: string, nullable: true }
+        version: { type: string, maxLength: 64, description: 上游version；缺失时没有可靠摄入信号，每轮重新准入。 }
+        category: { type: string, maxLength: 64, nullable: true }
+        tags:
+          type: array
+          items: { type: string }
+        raw: { type: string, description: 原样上游记录JSON文本；省略时Java序列化映射快照兜底。 }
     RepositoryCandidate:
       type: object
       required: [repositoryId, owner, name]
@@ -987,7 +1088,12 @@ components:
           items: { $ref: '#/components/schemas/SkillPath' }
         pathCheckpoint:
           $ref: '#/components/schemas/SkillPath'
-          description: 固定 commit 下最后一个按字典序处理的 Skill 根路径；磁盘预算分批时由 Java 持久化，不得包含凭证。
+          description: 固定 commit 下最后一个按字典序处理的 Skill 根路径；磁盘预算分批时由 Java 持久化，不得包含凭证。REGISTRY_SYNC分支复用为已完成的最后页号（1-9位数字、无前导零）。
+        upstreamTotal:
+          type: integer
+          minimum: 0
+          x-implementation-status: implemented-controlled-runtime-partially-verified
+          description: 仅REGISTRY_SYNC分支可选：worker观测的上游技能总数，持久到registry_source.last_total；0或缺省表示未知，下一轮调度退化为单页探测。其他分支携带时返回422。
         pathResults:
           type: array
           items:
@@ -1020,7 +1126,8 @@ components:
       description: LOCAL_DISK_BUDGET 表示清理工作目录后可分批续跑，通常携带 retryAt；CAPACITY 表示当前部署容量下无进展，需调整容量或规则后再重试，不应立即重新领取。
     FailureReason:
       type: string
-      enum: [RETRYABLE_ACQUISITION, GITHUB_RATE_LIMITED, SOURCE_UNREADABLE, INCOMPLETE_TREE, INTERNAL_FAILURE]
+      enum: [RETRYABLE_ACQUISITION, GITHUB_RATE_LIMITED, SOURCE_UNREADABLE, INCOMPLETE_TREE, INTERNAL_FAILURE, UPSTREAM_UNAVAILABLE, PAYWALLED, NOT_DOWNLOADABLE]
+      description: 后三个原因仅REGISTRY_SYNC任务接受；UPSTREAM_UNAVAILABLE为5xx/网络类短退避重试，PAYWALLED为下载402/403，NOT_DOWNLOADABLE为其余下载失败（含超限与非法跳转）。
     OfficialWorkerHeartbeat:
       type: object
       required:

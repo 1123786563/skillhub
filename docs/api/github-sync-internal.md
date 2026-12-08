@@ -1,6 +1,6 @@
 # GitHub 同步内部接口说明
 
-> **用途：当前 Java–Go 内部协议说明。** Java 已实现按类型 `claim`、`renew`、系统凭证临时下发与当前租约的额度/认证失效/限流回报、发现候选批次接收与结算、候选及已登记来源的仓库任务调度、仓库 `HEAD_ONLY` / `FULL` 结算、分类 `fail` 与受控诊断码、逐包准入、上传授权、摄入回报、后台归档校验，以及已校验包到同步 Skill 版本和独立审核任务的持久交接；Go 已实现常驻双工作池、发现执行器、选择性包获取和仓库任务处理器，并接入可选的 Compose、Helm 与 K8s 部署入口。规则预览不创建来源或待审项；具体集成验收入口和边界见 [验证说明](../../openspec/changes/add-github-skill-sync/verification.md)。`fail` 可在有效租约内同时回报系统凭证额度与受控诊断码；不持久原始异常文本。接口目标合同以同目录的 [OpenAPI YAML](github-sync-internal.openapi.yaml) 为准；产品行为、来源归属和审核规则以 [OpenSpec change](../../openspec/changes/add-github-skill-sync/README.md) 为准。本文解释流程，不另建一套协议。
+> **用途：当前 Java–Go 内部协议说明。** Java 已实现按类型 `claim`、`renew`、系统凭证临时下发与当前租约的额度/认证失效/限流回报、发现候选批次接收与结算、候选及已登记来源的仓库任务调度、仓库 `HEAD_ONLY` / `FULL` 结算、分类 `fail` 与受控诊断码、逐包准入、上传授权、摄入回报、后台归档校验，以及已校验包到同步 Skill 版本和独立审核任务的持久交接；注册表上游（REGISTRY_SYNC）的页区间批次、逐技能差异门控与哨兵坐标摄入见第 10 节；Go 已实现常驻双工作池、发现执行器、选择性包获取和仓库任务处理器，并接入可选的 Compose、Helm 与 K8s 部署入口。规则预览不创建来源或待审项；具体集成验收入口和边界见 [验证说明](../../openspec/changes/add-github-skill-sync/verification.md)。`fail` 可在有效租约内同时回报系统凭证额度与受控诊断码；不持久原始异常文本。接口目标合同以同目录的 [OpenAPI YAML](github-sync-internal.openapi.yaml) 为准；产品行为、来源归属和审核规则以 [OpenSpec change](../../openspec/changes/add-github-skill-sync/README.md) 为准。本文解释流程，不另建一套协议。
 
 ## 1. 调用边界
 
@@ -92,7 +92,9 @@ sequenceDiagram
 | `PUT /uploads/{uploadId}/content` | 二进制包、上传票据 | `204`，本地临时对象已写入 | 仅 `LOCAL_STREAM` 模式使用；接收时执行大小硬上限。 |
 | `POST /tasks/{taskId}/packages/report` | 当前租约、`admissionId`、固定 commit、Skill 路径、上传 ID、包大小与 SHA-256；可选 `sourceTag` | `202 ingestionId`、`RECEIVED` | Java 已持久接收摄入记录；准入占位转为未解决摄入项，不表示内容校验、审核或发布成功。`sourceTag` 只在创建摄入记录时保存，不合法时记为未知，不影响接收。 |
 | `POST /tasks/{taskId}/complete` | 租约、覆盖情况、逐路径结果、观测 commit、可选额度/重试时间 | `200`，Java 权威任务状态 | `COMPLETE`、`INCOMPLETE`、`HEAD_ONLY` 的检查点推进规则不同。 |
-| `POST /tasks/{taskId}/fail` | 租约、分类原因、可选 `retryAt`、额度与受控诊断码 | `200`，失败/重试状态已持久化 | 仅接受 `WORKER_TIMEOUT`、`WORKER_ERROR` 或 OpenAPI 所列的 GitHub HTTP 诊断码，不保存原始异常文本。 |
+| `POST /tasks/{taskId}/fail` | 租约、分类原因、可选 `retryAt`、额度与受控诊断码 | `200`，失败/重试状态已持久化 | 仅接受 `WORKER_TIMEOUT`、`WORKER_ERROR` 或 OpenAPI 所列的 GitHub HTTP 诊断码，不保存原始异常文本。REGISTRY_SYNC 只接受 `UPSTREAM_UNAVAILABLE` / `PAYWALLED` / `NOT_DOWNLOADABLE`，且不得携带 `githubQuota`。 |
+| `POST /tasks/{taskId}/registry-skill-check` | 当前租约、单条上游目录条目映射快照与原样 `raw` | `200 registrySkip`、`baselineChanged` | 仅 REGISTRY_SYNC 任务使用；Java 按稳定摘要判定差异并据此决定是否下载，见第 10 节。 |
+| `POST /tasks/{taskId}/registry-cursor` | 当前租约、刚完成的页号 | `204` 游标已持久化 | 仅 REGISTRY_SYNC 任务使用；每完成一页上报一次，是续跑与暂停恢复的唯一进度。 |
 
 ### 领取任务示例
 
@@ -285,7 +287,7 @@ metadata可选ownerId；OWNER快照另要求official-owner/v1，只由实际验�
 
 ## 9. 平台@github采集安全暂停
 
-合同见[统一管理实施合同](../../openspec/changes/add-github-skill-sync/unified-admin-contract.md)。新增能力 `platform-pause/v1` 覆盖所有平台采集任务，包括普通发现、搜索预览、官方探索和仓库检查采集；TEAM 不受该平台开关控制。新 Java 不向缺少此能力的旧 Go 领取者发放平台任务；受控任务的 claim 返回 `platformControlVersion`，TEAM 此字段为空。
+合同见[统一管理实施合同](../../openspec/changes/add-github-skill-sync/unified-admin-contract.md)。新增能力 `platform-pause/v1` 覆盖所有平台采集任务，包括普通发现、搜索预览、官方探索、仓库检查采集和 REGISTRY_SYNC 注册表批次；TEAM 不受该平台开关控制。新 Java 不向缺少此能力的旧 Go 领取者发放平台任务；受控任务的 claim 返回 `platformControlVersion`，TEAM 此字段为空。注册表批次按 `@skillhub-cn` 目录的控制行确认，与 `@github` 的开关值由 Java 在同一管理事务中保持一致。
 
 ### 读取任务控制
 
@@ -305,7 +307,7 @@ metadata可选ownerId；OWNER快照另要求official-owner/v1，只由实际验�
 | --- | --- |
 | `lease` | 原领取的代际和令牌。 |
 | `observedVersion` | 最近读取到的暂停版本。 |
-| `kind` | `DISCOVERY` 或 `REPOSITORY_SYNC`，必须与任务匹配。 |
+| `kind` | `DISCOVERY`、`REPOSITORY_SYNC` 或 `REGISTRY_SYNC`，必须与任务匹配。注册表批次只提交全空进度对象（SHA 与路径检查点为 null、数组为空）；页游标已由 `registry-cursor` 持久，确认后任务回到 PENDING 并释放本批 ACTIVE 准入，恢复后从游标续扫。 |
 | `discoveryCheckpoint` | 发现任务最后已被 Java 确认的游标；从未保存批次时为空。 |
 | `repositoryProgress` | 仓库任务的 `observedCommitSha / pathCheckpoint / incompleteSubtrees / pathResults`；复用仓库进度验证，不能推进完整扫描边界。 |
 
@@ -320,3 +322,51 @@ Java持久保存平台暂停意图，claim和新包准入与暂停共享事务�
 Java已接受摄入的边界是 `acceptReport` 事务成功，不是对象存储 PUT 完成。暂停前已完整打包且有有效准入/租约的包允许结算；不完整本地包清理并释放准入。已接受包后续校验、安全扫描、待审创建与人工审核继续运行。平台暂停不修改各发现入口的独立启停，恢复时按既有状态及持久进度继续。
 
 运行证据与未完成范围见 [OpenSpec 验收记录](../../openspec/changes/add-github-skill-sync/verification.md)，接口定义本身不等同端到端验收通过。
+
+## 10. 注册表上游任务合同
+
+REGISTRY_SYNC 把 skillhub.cn 一类上游注册表目录纳入同一任务模型：Java 调度页区间批次，Go 注册表池执行，逐包复用准入、上传授权、摄入回报与审核发布链路。上游事实、安全与合规取舍见 [技术设计](../../openspec/changes/add-skillhub-cn-registry-sync/design.md)。设计非目标保持不变：不做 TEAM 范围来源、不采集付费包、不与 GitHub 来源自动绑定（靠内容指纹 `NO_CHANGE` 去重兜底）、不把元数据目录暴露给公开搜索。
+
+### 领取与负载
+
+`kind: REGISTRY_SYNC` 的 claim 必须声明 `registry-sync/v1` 与 `platform-pause/v1`；缺少能力的实例领不到批次（领取 SQL 按能力数组过滤，只返回无任务，不报错）。claim 响应省略 `runId`、`namespaceId`、`discovery`、`repository` 与 `credential`（注册表采集无 GitHub 凭证），`sourceId` 是 `registry_source` 行，`registry` 块携带 `baseUrl`、`pageFrom`、`pageTo`、`pageSize`（固定 100）与可选 `cursorPage`——Java 尚未持久任何游标时缺省，续跑从 `max(pageFrom, cursorPage)` 页开始。调度按来源 `lastTotal`（上一轮 worker 回报的上游技能总数）切 `ceil(lastTotal/100)` 页、每批至多来源配置的页数（默认 50）；`lastTotal` 为 0 时退化为单页探测。来源 ENABLED 且无在途批次、扫描间隔（`scan_interval_minutes`）已到、容量门控放行时才开新一轮。
+
+### 调用顺序
+
+```text
+claim(REGISTRY_SYNC) → renew 循环
+  ├─ 每页：GET {baseUrl}/api/skills?page=&pageSize=（限速，受 SKILLHUB_GITHUB_SYNC_REGISTRY_ALLOWED_HOSTS 约束）
+  │    ├─ 逐条目：POST /tasks/{id}/registry-skill-check {lease, registrySkill}
+  │    │    registrySkip=true → 跳过该条
+  │    │    否则：下载 302 → COS ZIP（受 SKILLHUB_GITHUB_SYNC_REGISTRY_DOWNLOAD_ALLOWED_HOSTS 约束）
+  │    │          → POST /tasks/{id}/package-admissions（commitSha=内容SHA-256前40位，skillPath=slug）
+  │    │          → POST /tasks/{id}/upload-authorizations → PUT 对象
+  │    │          → POST /tasks/{id}/packages/report（sourceVersion=上游version，sourceTag 留空）
+  │    └─ 页内全部条目处理完：POST /tasks/{id}/registry-cursor {lease, cursorPage}
+  └─ 批次结束：POST /tasks/{id}/complete（coverage=COMPLETE/INCOMPLETE，pathCheckpoint=最后完成页号，可选 upstreamTotal）
+```
+
+单条目的 `PAYWALLED`、`NOT_DOWNLOADABLE` 与投递失败只延后该技能，批次继续并在结算时以 `INCOMPLETE` 收尾；列表页失败或 `UPSTREAM_UNAVAILABLE` 中止批次走 `/fail`。准入返回 `409 BACKPRESSURE_ACTIVE`（平台暂停中）时，已完成页号 ≥1 则以 `INCOMPLETE` 结算并携带重试时间，否则直接失败。
+
+### 哨兵坐标语义
+
+注册表包写入既有摄入链时复用 GitHub 形状的列，以注册语义填充：`repository_id` = `registry_source` 行 ID，`commit_sha` = 包内容 SHA-256 的前 40 个十六进制字符（内容寻址，幂等键语义不变），`skill_path` = 上游 slug。注册表专列（`registry_namespace` / `registry_slug` / `registry_version` / `upstream_download_url`）由 Java 在接收回报时按来源 `baseUrl` 与基线 namespace 推导，worker 上送的任何 URL 不被采信。逐包幂等唯一键（V82）语义不变。
+
+### 差异判定与 R8 跳过语义
+
+`registry-skill-check` 先按稳定字段（name、双语文描述、version、category、tags）的 SHA-256 摘要 upsert `registry_skill` 基线；downloads/stars 等 churn 指标和原样 JSON 只覆盖、不触发变更。`registrySkip=true` 必须同时满足两个条件：基线摘要未变，**且**同 source、namespace、slug、version 已存在一条交付摄入行（R8：基线在上一轮下载失败前就已写入，摘要未变不是交付证据，不能阻塞重试）。摘要变化或新增返回 `baselineChanged=true`；摘要未变但交付缺失返回 `baselineChanged=false`（纯交付重试）。`version` 缺失的条目没有可靠的摄入匹配信号，每轮重新准入。
+
+### 完成与失败
+
+`complete` 只接受 `COMPLETE` / `INCOMPLETE`：`pathCheckpoint` 复用为最后完成页号（1–9 位数字、无前导零），`COMPLETE` 不得携带 `retryAt`，`INCOMPLETE` 缺省时 Java 补 60 秒默认退避。`observedCommitSha`、`pathResults`、`incompleteSubtrees`、`discoveryCheckpoint`、`deferralReason`、`githubQuota` 在注册表分支一律 `422 COVERAGE_UNSUPPORTED`；GitHub 分支携带 `upstreamTotal` 同样 `422`。`upstreamTotal`（≥0）持久到 `registry_source.last_total`，是调度器获知上游总数的唯一通道（Java 不调用上游 API）；0 表示未知。`fail` 只接受 `UPSTREAM_UNAVAILABLE`（5xx/网络，短退避）、`PAYWALLED`（下载 402/403）、`NOT_DOWNLOADABLE`（其余下载失败，含超限与非法跳转），不得携带 `githubQuota`；Go 侧所有注册表批次中止统一按 `UPSTREAM_UNAVAILABLE` 回报。
+
+### 平台暂停适用性
+
+注册表批次受 `platform-pause/v1` 控制，确认走第 9 节同一 `platform-control` / `platform-pause` 端点：`kind=REGISTRY_SYNC`，提交全空 `repositoryProgress`（SHA 与路径检查点为 null、数组为空），不携带 `discoveryCheckpoint`——进度就是已持久页游标。确认暂停时 Java 释放本批 ACTIVE 准入、任务回到 PENDING 并记录 `platform_stop_ack_at`；恢复后从游标页续扫。单一管理开关在同一事务中同时翻转 `@github` 与 `@skillhub-cn` 两个目录控制行，两目录各自维护版本号；领取、准入与暂停确认按各自控制行门控。平台暂停覆盖注册表已用受控联调验证（含暂停后从游标恢复）。
+
+### 已知偏差
+
+以下两点与 [技术设计](../../openspec/changes/add-skillhub-cn-registry-sync/design.md) 数据模型一节的措辞一致，是已记录的偏差而非新契约：
+
+1. **交付链外键放宽（V148）**：`github_sync_package_admission`、`github_sync_package_ingestion`、`github_sync_path_result` 的 `task_id` 外键至 `github_sync_task` 已放宽删除——注册表任务的 `task_id` 引用 `registry_sync_task`，该表是注册任务的唯一事实来源（不在 `github_sync_task` 建影子行，`kind` CHECK 保持不动）。任务存在性与租约归属由应用层校验：两个租约服务在准入/签发/回报 SQL 中按 task_id 匹配两张任务表的活动租约，其余约束（含 V82 逐包幂等唯一键）不变。
+2. **非锁定租约校验的 TOCTOU 窗口**：共享交付链语句（`issue`/`readReport` 等）中的租约校验改为非锁定读（Postgres 无法穿透 UNION 锁定任务行，改为 `FOR UPDATE OF admission[, upload]`），校验与写入之间存在 TOCTOU 窗口——回报可能对一条刚过期并被接管的租约提交；可接受因为回报路径幂等（重复回报坍缩为既有摄入行）、逐包唯一键兜底、接管本身受租约到期时间门控，且注册表准入路径仍在自己的任务行上持锁。
