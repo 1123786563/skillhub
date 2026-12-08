@@ -360,7 +360,7 @@ public class GithubSyncInternalController {
         if (request.observedCommitSha() != null || request.pathResults() != null
                 || request.incompleteSubtrees() != null || request.discoveryCheckpoint() != null
                 || request.deferralReason() != null || request.githubQuota() != null
-                || request.retryAt() != null && complete) {
+                || (request.retryAt() != null && complete)) {
             return unsupportedCoverage();
         }
         if (request.pathCheckpoint() == null || !request.pathCheckpoint().matches("[0-9]{1,9}")
