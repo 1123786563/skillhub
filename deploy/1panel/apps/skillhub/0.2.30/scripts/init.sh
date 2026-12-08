@@ -4,7 +4,7 @@ umask 077
 
 mkdir -p config
 generated=config/generated.env
-if [[ -s scripts/keys.tsv && ! -e $generated ]]; then
+if [[ -s scripts/keys.tsv && ( ! -s $generated || $(head -n1 "$generated") == "# placeholder"* ) ]]; then
   temporary=$(mktemp config/.generated.XXXXXX)
   trap 'rm -f "$temporary"' EXIT
   while IFS=$'\t' read -r key size; do
@@ -14,8 +14,8 @@ if [[ -s scripts/keys.tsv && ! -e $generated ]]; then
     esac
     printf '%s=${%s:-%s}\n' "$key" "$key" "$value"
   done < scripts/keys.tsv > "$temporary"
-  if ! ln "$temporary" "$generated"; then
-    [[ -s $generated ]]
+  if ! ln -f "$temporary" "$generated"; then
+    [[ -s $generated && $(head -n1 "$generated") != "# placeholder"* ]]
   fi
 fi
 
