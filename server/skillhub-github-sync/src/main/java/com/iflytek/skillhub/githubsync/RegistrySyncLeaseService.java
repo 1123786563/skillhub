@@ -72,6 +72,22 @@ public class RegistrySyncLeaseService {
     }
 
     @Transactional
+    public GithubPackageAdmissionResult admitPackage(UUID taskId, long generation, String token,
+            String commitSha, String skillPath) {
+        if (!validLease(taskId, generation, token)) {
+            return GithubPackageAdmissionResult.rejected(GithubPackageAdmissionResult.Status.LEASE_STALE);
+        }
+        // Same coordinate contract as the GitHub path: content-addressed commit, slug path.
+        if (commitSha == null || !commitSha.matches("[0-9a-f]{40}")) {
+            throw new IllegalArgumentException("commitSha must be a lowercase content SHA-256 prefix");
+        }
+        if (skillPath == null || skillPath.isBlank() || skillPath.length() > 1024) {
+            throw new IllegalArgumentException("skillPath is required");
+        }
+        return tasks.admitPackage(taskId, generation, hash(token), commitSha, skillPath, Instant.now());
+    }
+
+    @Transactional
     public Optional<Instant> renew(UUID taskId, long generation, String token) {
         if (!validLease(taskId, generation, token)) {
             return Optional.empty();

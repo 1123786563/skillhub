@@ -45,6 +45,7 @@ Java skillhub-github-sync 模块                    Go github-sync-go
 - `registry_skill`：元数据目录，一上游技能一行。键：source + upstream namespace canonicalName + slug。存映射后的稳定元数据字段 + 原始 JSON + `version` + 本侧首次/最近扫描时间。用途：每轮全量扫描的差异基线（新增/变更判定）、包采集调度、审计对照。downloads/stars 等churn指标只覆盖、不参与变更判定。不建公开索引，不接搜索。
 - `registry_sync_task`：目录扫描批次任务。字段：页区间（`pageFrom/pageTo`，pageSize 固定 100）、游标（最后完成页号）、状态、租约、失败原因。全量扫描不依赖上游排序稳定，中断续跑即重扫该页。租约/心跳/结算复用 `GithubSyncLeaseService` 的模式；若服务与 GitHub 坐标强耦合，则同模块并列实现 `RegistrySyncTaskRepository`，不反向耦合两套坐标。
 - 摄入记录：复用现有同步摄入表；其 GitHub 坐标列（`repository_id`/`commit_sha`/`skill_path` 均为 NOT NULL 且构成逐包幂等唯一键）以注册语义的哨兵坐标填充：`repository_id` = 注册表来源坐标行，`commit_sha` = 包内容 SHA-256（内容寻址，幂等键语义不变），`skill_path` = 上游 slug。另存注册表坐标列（namespace/slug/version）与上游下载端点 URL（由 Java 按来源配置推导，不采信 Go 上送的任意 URL）。发布/绑定不是零改动：`github_source_skill_binding` 为 GitHub 形状，注册表技能需要并列的来源绑定路径，`expectedSkillId` 解析按注册表坐标进行。
+- 已知偏差（V148）：交付链表（`github_sync_package_admission`、`github_sync_package_ingestion`、`github_sync_path_result`）的 `task_id` 外键至 `github_sync_task` 已放宽删除——注册表任务的 `task_id` 引用 `registry_sync_task`，`registry_sync_task` 是注册任务的唯一事实来源（不在 `github_sync_task` 建影子行，`kind` CHECK 保持不动）。任务存在性与租约归属由应用层校验：两个租约服务（`GithubSyncLeaseService` / `RegistrySyncLeaseService`）在准入/签发/回报 SQL 中按 task_id 匹配两张任务表的活动租约，其余约束（含 V82 逐包幂等唯一键）不变。
 
 ## 任务协议扩展（`/internal/github-sync/v1`，向后兼容）
 

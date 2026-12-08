@@ -70,6 +70,12 @@ class RegistrySkillCheckServiceTest {
         }
 
         @Override
+        public GithubPackageAdmissionResult admitPackage(UUID taskId, long leaseGeneration,
+                String leaseTokenHash, String commitSha, String skillPath, Instant now) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public Optional<RegistrySyncTask> claim(GithubSyncTaskKind kind, String workerId,
                 String leaseTokenHash, Instant now, Instant expiresAt, String[] capabilities) {
             throw new UnsupportedOperationException();

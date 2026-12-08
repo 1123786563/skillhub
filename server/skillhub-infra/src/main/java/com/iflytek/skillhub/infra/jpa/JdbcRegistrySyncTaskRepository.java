@@ -1,10 +1,12 @@
 package com.iflytek.skillhub.infra.jpa;
 
+import com.iflytek.skillhub.githubsync.GithubPackageAdmissionResult;
 import com.iflytek.skillhub.githubsync.GithubSyncTaskKind;
 import com.iflytek.skillhub.githubsync.RegistrySyncTask;
 import com.iflytek.skillhub.githubsync.RegistrySyncTaskRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -200,6 +202,60 @@ public class JdbcRegistrySyncTaskRepository implements RegistrySyncTaskRepositor
         return jdbc.query("SELECT source_id FROM registry_sync_task WHERE id = ?",
                 result -> result.next() ? Optional.of(result.getLong(1)) : Optional.empty(), taskId);
     }
+
+    private static final String ADMIT_LOCK_SQL = """
+            SELECT task.source_id, catalog.id AS namespace_id,
+                   (platform.namespace_id IS NOT NULL AND platform.paused) AS paused
+            FROM registry_sync_task task
+            JOIN namespace catalog ON catalog.slug = 'skillhub-cn'
+            LEFT JOIN github_platform_collection_control platform ON platform.namespace_id = catalog.id
+            WHERE task.id = ? AND task.status = 'LEASED' AND task.lease_generation = ?
+              AND task.lease_token_hash = ? AND task.lease_expires_at > ?
+            FOR UPDATE OF task
+            """;
+
+    @Override
+    @Transactional
+    public GithubPackageAdmissionResult admitPackage(UUID taskId, long leaseGeneration,
+            String leaseTokenHash, String commitSha, String skillPath, Instant now) {
+        RegistryAdmission admission = jdbc.query(connection -> {
+            var statement = connection.prepareStatement(ADMIT_LOCK_SQL);
+            statement.setObject(1, taskId);
+            statement.setLong(2, leaseGeneration);
+            statement.setString(3, leaseTokenHash);
+            statement.setTimestamp(4, Timestamp.from(now));
+            return statement;
+        }, result -> result.next() ? new RegistryAdmission(result.getLong("source_id"),
+                result.getLong("namespace_id"), result.getBoolean("paused")) : null);
+        if (admission == null) {
+            return GithubPackageAdmissionResult.rejected(GithubPackageAdmissionResult.Status.LEASE_STALE);
+        }
+        if (admission.paused()) {
+            return GithubPackageAdmissionResult.rejected(GithubPackageAdmissionResult.Status.BACKPRESSURE_ACTIVE);
+        }
+        UUID previous = jdbc.query("""
+                SELECT id FROM github_sync_package_admission
+                WHERE task_id = ? AND lease_generation = ? AND commit_sha = ? AND skill_path = ?
+                """, statement -> {
+            statement.setObject(1, taskId);
+            statement.setLong(2, leaseGeneration);
+            statement.setString(3, commitSha);
+            statement.setString(4, skillPath);
+        }, result -> result.next() ? result.getObject("id", UUID.class) : null);
+        if (previous != null) {
+            return new GithubPackageAdmissionResult(GithubPackageAdmissionResult.Status.ADMITTED, previous);
+        }
+        UUID admissionId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO github_sync_package_admission
+                    (id, task_id, namespace_id, repository_id, commit_sha, skill_path, lease_generation)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, admissionId, taskId, admission.namespaceId(), admission.sourceId(),
+                commitSha, skillPath, leaseGeneration);
+        return new GithubPackageAdmissionResult(GithubPackageAdmissionResult.Status.ADMITTED, admissionId);
+    }
+
+    private record RegistryAdmission(long sourceId, long namespaceId, boolean paused) {}
 
     private RegistrySyncTask mapLease(ResultSet result) throws SQLException {
         return new RegistrySyncTask(

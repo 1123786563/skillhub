@@ -203,7 +203,10 @@ public class GithubSyncInternalController {
         if (request.lease() == null) {
             throw new IllegalArgumentException("lease is required");
         }
-        GithubPackageAdmissionResult result = leases.admitPackage(taskId, request.lease().generation(),
+        GithubPackageAdmissionResult result = isRegistryTask(taskId)
+                ? registryLeases.admitPackage(taskId, request.lease().generation(), request.lease().token(),
+                        request.commitSha(), request.skillPath())
+                : leases.admitPackage(taskId, request.lease().generation(),
                 request.lease().token(), request.commitSha(), request.skillPath());
         return switch (result.status()) {
             case ADMITTED -> ResponseEntity.ok(new PackageAdmissionResponse(result.admissionId()));

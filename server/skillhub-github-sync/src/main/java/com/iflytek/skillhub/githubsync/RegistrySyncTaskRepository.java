@@ -39,4 +39,13 @@ public interface RegistrySyncTaskRepository {
 
     /** @return the registry source a task row belongs to, for addressing the skill baseline */
     Optional<Long> findSourceIdByTask(UUID taskId);
+
+    /**
+     * Admits one package of a registry batch into the shared delivery ledger. Sentinel
+     * coordinates: repository_id = registry source id, namespace = the skillhub-cn catalog.
+     *
+     * @return ADMITTED (new or replayed), LEASE_STALE, or BACKPRESSURE_ACTIVE on platform pause
+     */
+    GithubPackageAdmissionResult admitPackage(UUID taskId, long leaseGeneration, String leaseTokenHash,
+                                              String commitSha, String skillPath, Instant now);
 }

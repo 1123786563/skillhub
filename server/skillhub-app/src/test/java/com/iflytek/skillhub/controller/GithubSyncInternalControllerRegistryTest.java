@@ -2,14 +2,12 @@ package com.iflytek.skillhub.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.iflytek.skillhub.storage.ObjectMetadata;
-import com.iflytek.skillhub.storage.ObjectStorageService;
 import com.iflytek.skillhub.support.PostgresTestImage;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -30,9 +28,8 @@ import java.util.HexFormat;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -56,8 +53,12 @@ class GithubSyncInternalControllerRegistryTest {
     @Container
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(PostgresTestImage.name());
 
+    @TempDir
+    static java.nio.file.Path storageDir;
+
     @DynamicPropertySource
     static void postgres(DynamicPropertyRegistry registry) {
+        registry.add("skillhub.storage.local.base-path", () -> storageDir.toAbsolutePath().toString());
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
@@ -70,7 +71,6 @@ class GithubSyncInternalControllerRegistryTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper mapper;
     @Autowired private JdbcTemplate jdbc;
-    @MockBean private ObjectStorageService storage;
 
     private long enabledSource() {
         return jdbc.queryForObject("""
@@ -232,9 +232,9 @@ class GithubSyncInternalControllerRegistryTest {
         pendingTask(sourceId);
         JsonNode claimed = claimRegistry();
         UUID taskId = UUID.fromString(claimed.get("taskId").asText());
-        long generation = claimed.get("lease").get("generation").asLong();
-        String token = claimed.get("lease").get("token").asText();
         String lease = mapper.writeValueAsString(claimed.get("lease"));
+        long namespaceId = jdbc.queryForObject(
+                "SELECT id FROM namespace WHERE slug = 'skillhub-cn'", Long.class);
 
         // Baseline the skill first so the report can resolve the upstream namespace.
         String registrySkill = registrySkillJson("{\"slug\":\"demo\"}");
@@ -244,44 +244,51 @@ class GithubSyncInternalControllerRegistryTest {
                         .content("{\"lease\":" + lease + ",\"registrySkill\":" + registrySkill + "}"))
                 .andExpect(status().isOk());
 
-        // Delivery-chain fixtures for the shared ingestion ledger (see task report: admission
-        // rows still reference github_sync_task, so the report path is exercised over a
-        // shadow LEASED row keyed by the same task id).
-        long namespaceId = jdbc.queryForObject(
-                "SELECT id FROM namespace WHERE slug = 'skillhub-cn'", Long.class);
-        UUID runId = UUID.randomUUID();
-        jdbc.update("INSERT INTO github_sync_run (id, namespace_id, kind, status) VALUES (?, ?, 'REPOSITORY_SYNC', 'LEASED')",
-                runId, namespaceId);
-        jdbc.update("""
-                INSERT INTO github_sync_task (id, run_id, namespace_id, kind, mode, status, dedupe_key,
-                    snapshot_json, lease_generation, lease_token_hash, lease_expires_at, leased_by)
-                VALUES (?, ?, ?, 'REPOSITORY_SYNC', 'FULL', 'LEASED', ?, '{}', ?, ?, ?, 'registry-worker')
-                """, taskId, runId, namespaceId, "registry-" + taskId, generation, sha256(token),
-                Timestamp.from(Instant.now().plusSeconds(300)));
-        UUID admissionId = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO github_sync_package_admission (id, task_id, namespace_id, repository_id,
-                    commit_sha, skill_path, lease_generation)
-                VALUES (?, ?, ?, ?, ?, 'demo', ?)
-                """, admissionId, taskId, namespaceId, sourceId, "a".repeat(40), generation);
-        UUID uploadId = UUID.randomUUID();
-        String objectKey = "github-sync/staging/" + uploadId + ".zip";
-        jdbc.update("""
-                INSERT INTO github_sync_staged_upload (id, admission_id, object_key, mode, ticket_hash,
-                    size_bytes, sha256, status, expires_at)
-                VALUES (?, ?, ?, 'LOCAL_STREAM', ?, 12, ?, 'UPLOADED', ?)
-                """, uploadId, admissionId, objectKey, "b".repeat(64), "c".repeat(64),
-                Timestamp.from(Instant.now().plusSeconds(300)));
-        when(storage.exists(anyString())).thenReturn(true);
-        when(storage.getMetadata(anyString())).thenReturn(new ObjectMetadata(12, "application/zip", Instant.now()));
+        // Real delivery chain through the REGISTRY_SYNC task id: admission (sentinel
+        // repository_id = registry source), upload authorization, streamed content, report.
+        byte[] content = new byte[12];
+        new java.security.SecureRandom().nextBytes(content);
+        String commitSha = sha256Hex(content).substring(0, 40);
+        String packageSha = sha256Hex(content);
+        MvcResult admitted = mockMvc.perform(post("/internal/github-sync/v1/tasks/" + taskId + "/package-admissions")
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lease\":" + lease + ",\"commitSha\":\"" + commitSha
+                                + "\",\"skillPath\":\"demo\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.admissionId").exists())
+                .andReturn();
+        UUID admissionId = UUID.fromString(mapper.readTree(
+                admitted.getResponse().getContentAsString()).get("admissionId").asText());
+        var admissionRow = jdbc.queryForMap(
+                "SELECT namespace_id, repository_id FROM github_sync_package_admission WHERE id = ?", admissionId);
+        assertThat(admissionRow.get("namespace_id")).isEqualTo(namespaceId);
+        assertThat(admissionRow.get("repository_id")).isEqualTo(sourceId);
+
+        MvcResult authorized = mockMvc.perform(post("/internal/github-sync/v1/tasks/" + taskId + "/upload-authorizations")
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lease\":" + lease + ",\"admissionId\":\"" + admissionId
+                                + "\",\"commitSha\":\"" + commitSha + "\",\"skillPath\":\"demo\","
+                                + "\"sizeBytes\":12,\"sha256\":\"" + packageSha + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode authorization = mapper.readTree(authorized.getResponse().getContentAsString());
+        UUID uploadId = UUID.fromString(authorization.get("uploadId").asText());
+        mockMvc.perform(put(authorization.get("uploadUrl").asText())
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("X-Upload-Ticket", authorization.get("uploadTicket").asText())
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                        .content(content))
+                .andExpect(status().isNoContent());
 
         mockMvc.perform(post("/internal/github-sync/v1/tasks/" + taskId + "/packages/report")
                         .header("Authorization", "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"lease\":" + lease + ",\"admissionId\":\"" + admissionId
-                                + "\",\"commitSha\":\"" + "a".repeat(40)
+                                + "\",\"commitSha\":\"" + commitSha
                                 + "\",\"skillPath\":\"demo\",\"uploadId\":\"" + uploadId
-                                + "\",\"sizeBytes\":12,\"sha256\":\"" + "c".repeat(64)
+                                + "\",\"sizeBytes\":12,\"sha256\":\"" + packageSha
                                 + "\",\"sourceVersion\":\"1.4.2\"}"))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("RECEIVED"));
@@ -309,6 +316,14 @@ class GithubSyncInternalControllerRegistryTest {
         payload.put("tags", java.util.List.of("pdf", "docs"));
         payload.put("raw", raw);
         return mapper.writeValueAsString(payload);
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
     }
 
     private static String sha256(String value) {
