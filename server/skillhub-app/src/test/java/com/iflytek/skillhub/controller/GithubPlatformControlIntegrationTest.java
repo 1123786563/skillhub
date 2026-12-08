@@ -260,6 +260,54 @@ class GithubPlatformControlIntegrationTest {
             org.springframework.util.FileSystemUtils.deleteRecursively(temp);
         }
     }
+    @Test void registryBatchPausesConfirmsAndResumesWithGithubWork() throws Exception {
+        long source=jdbc.queryForObject("""
+                INSERT INTO registry_source (base_url,status,scan_interval_minutes,batch_pages)
+                VALUES ('https://stub.example','ENABLED',1440,50) RETURNING id
+                """,Long.class);
+        UUID id=UUID.randomUUID();
+        String token=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest("b".repeat(64).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        jdbc.update("""
+                INSERT INTO registry_sync_task (id,source_id,page_from,page_to,page_size,cursor_page,status,
+                    worker_id,lease_generation,lease_token_hash,lease_expires_at)
+                VALUES (?,?,1,2,100,1,'LEASED','registry-pause-test',1,?,
+                    CURRENT_TIMESTAMP + INTERVAL '5 minutes')
+                """,id,source,token);
+        var paused=control.update(1,true,"tester");
+        assertThat(paused.pendingStopCount()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT paused FROM github_platform_collection_control
+                WHERE namespace_id=(SELECT id FROM namespace WHERE slug='skillhub-cn' AND type='CATALOG')
+                """,Boolean.class)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT platform_pause_version FROM registry_sync_task WHERE id=?",
+                Long.class,id)).isEqualTo(paused.version());
+        assertThat(control.control(id,1,"b".repeat(64)).action()).isEqualTo("PAUSE");
+        var empty=new GithubOfficialLifecycleRepository.RepositoryProgress(null,null,List.of(),List.of());
+        assertThatThrownBy(()->control.pause(id,1,"b".repeat(64),paused.version(),"DISCOVERY",null,null))
+                .isInstanceOf(GithubOfficialProtocolException.class);
+        assertThatThrownBy(()->control.pause(id,1,"b".repeat(64),paused.version(),"REGISTRY_SYNC","1",empty))
+                .isInstanceOf(GithubOfficialProtocolException.class);
+        control.pause(id,1,"b".repeat(64),paused.version(),"REGISTRY_SYNC",null,empty);
+        var settled=jdbc.queryForMap("""
+                SELECT status,cursor_page,platform_stop_ack_at,lease_token_hash FROM registry_sync_task WHERE id=?
+                """,id);
+        assertThat(settled.get("status")).isEqualTo("PENDING");
+        assertThat(((Number)settled.get("cursor_page")).intValue()).isEqualTo(1);
+        assertThat(settled.get("platform_stop_ack_at")).isNotNull();
+        assertThat(settled.get("lease_token_hash")).isNull();
+        assertThat(control.get().state()).isEqualTo("PAUSED");
+        assertThat(control.get().pendingStopCount()).isZero();
+        // Settled work still reads PAUSE through the pause proof, like expired GitHub work.
+        assertThat(control.control(id,1,"b".repeat(64)).action()).isEqualTo("PAUSE");
+        control.update(paused.version(),false,"tester");
+        assertThat(jdbc.queryForObject("""
+                SELECT paused FROM github_platform_collection_control
+                WHERE namespace_id=(SELECT id FROM namespace WHERE slug='skillhub-cn' AND type='CATALOG')
+                """,Boolean.class)).isFalse();
+        assertThat(control.get().state()).isEqualTo("RUNNING");
+        jdbc.update("UPDATE registry_sync_task SET status='ACQUISITION_COMPLETE' WHERE id=?",id);
+    }
     private UUID queue(long namespace) {
         UUID id=UUID.randomUUID(),run=UUID.randomUUID();
         jdbc.update("INSERT INTO github_sync_run(id,namespace_id,kind) VALUES (?,?,'DISCOVERY')",run,namespace);

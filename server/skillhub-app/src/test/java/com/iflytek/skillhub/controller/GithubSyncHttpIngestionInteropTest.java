@@ -18,6 +18,7 @@ import com.iflytek.skillhub.service.AuditRequestContext;
 import com.iflytek.skillhub.githubsync.GithubCandidateTaskRepository;
 import com.iflytek.skillhub.githubsync.GithubCredentialCipher;
 import com.iflytek.skillhub.githubsync.GithubDiscoveryEntryRepository;
+import com.iflytek.skillhub.githubsync.GithubPlatformControlRepository;
 import com.iflytek.skillhub.githubsync.GithubSourceTaskRepository;
 import com.iflytek.skillhub.githubsync.GithubPackageAdmissionResult;
 import com.iflytek.skillhub.githubsync.GithubSyncTaskKind;
@@ -104,6 +105,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -310,6 +315,7 @@ class GithubSyncHttpIngestionInteropTest {
     @Autowired private GithubSourceTaskRepository sourceTasks;
     @Autowired private GithubSyncTaskRepository syncTasks;
     @Autowired private GithubCandidateTaskRepository candidateTasks;
+    @Autowired private GithubPlatformControlRepository platformControls;
     @LocalServerPort private int port;
 
     @Test
@@ -2886,19 +2892,23 @@ class GithubSyncHttpIngestionInteropTest {
 
         private final HttpServer server;
         final Map<String, byte[]> packages = new ConcurrentHashMap<>();
+        final Map<Integer, String> pages = new ConcurrentHashMap<>();
         final Set<String> paywalled = ConcurrentHashMap.newKeySet();
         final Set<String> oversized = ConcurrentHashMap.newKeySet();
         final List<String> downloadRequests = new CopyOnWriteArrayList<>();
         final List<Integer> listRequests = new CopyOnWriteArrayList<>();
-        volatile String pageBody = "{\"code\":0,\"data\":{\"skills\":[],\"total\":0}}";
+        private volatile String heldSlug;
+        private final CountDownLatch holdReleased = new CountDownLatch(1);
 
         RegistryUpstreamStub() throws IOException {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/api/skills", exchange -> {
                 exchange.getRequestBody().readAllBytes();
-                listRequests.add(Integer.parseInt(queryParameter(
-                        exchange.getRequestURI().getQuery(), "page", "1")));
-                byte[] body = pageBody.getBytes(StandardCharsets.UTF_8);
+                int page = Integer.parseInt(queryParameter(
+                        exchange.getRequestURI().getQuery(), "page", "1"));
+                listRequests.add(page);
+                byte[] body = pages.getOrDefault(page,
+                        "{\"code\":0,\"data\":{\"skills\":[],\"total\":0}}").getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(HttpURLConnection.HTTP_OK, body.length);
                 try (var output = exchange.getResponseBody()) {
@@ -2919,6 +2929,15 @@ class GithubSyncHttpIngestionInteropTest {
             server.createContext("/packages/", exchange -> {
                 exchange.getRequestBody().readAllBytes();
                 String slug = exchange.getRequestURI().getPath().substring("/packages/".length());
+                if (slug.equals(heldSlug)) {
+                    try {
+                        // Keeps the worker's download in flight so a platform pause can
+                        // land mid-acquisition; capped so a lost release cannot leak a thread.
+                        holdReleased.await(120, TimeUnit.SECONDS);
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
                 byte[] body = oversized.contains(slug) ? new byte[OVERSIZED_BODY_BYTES] : packages.get(slug);
                 if (body == null) {
                     exchange.sendResponseHeaders(HttpURLConnection.HTTP_NOT_FOUND, -1);
@@ -2929,9 +2948,18 @@ class GithubSyncHttpIngestionInteropTest {
                 try (var output = exchange.getResponseBody()) {
                     output.write(body);
                 } catch (IOException ignored) {
-                    // The worker aborts an oversized body mid-stream by closing the connection.
+                    // The worker aborts an oversized or paused body mid-stream by closing
+                    // the connection.
                 }
             });
+        }
+
+        void holdPackage(String slug) {
+            heldSlug = slug;
+        }
+
+        void releaseHold() {
+            holdReleased.countDown();
         }
 
         void start() {
@@ -2948,6 +2976,7 @@ class GithubSyncHttpIngestionInteropTest {
 
         @Override
         public void close() {
+            releaseHold();
             server.stop(0);
         }
     }
@@ -2964,8 +2993,8 @@ class GithubSyncHttpIngestionInteropTest {
             upstream.packages.put("code-review", codeReview);
             upstream.packages.put("doc-writer", docWriter);
             upstream.packages.put("pdf-tools", pdfTools);
-            upstream.pageBody = registryCatalogPage(namespace, "1.4.0",
-                    "code-review", "doc-writer", "pdf-tools");
+            upstream.pages.put(1, registryCatalogPage(namespace, "1.4.0",
+                    "code-review", "doc-writer", "pdf-tools"));
             long sourceId = createEnabledRegistrySource(upstream.baseUrl());
             UUID taskId = insertRegistryScanBatch(sourceId);
 
@@ -3087,8 +3116,8 @@ class GithubSyncHttpIngestionInteropTest {
             upstream.packages.put("free-skill-a", registrySkillPackage("free-skill-a"));
             upstream.packages.put("free-skill-b", registrySkillPackage("free-skill-b"));
             upstream.paywalled.add("paid-skill");
-            upstream.pageBody = registryCatalogPage(namespace, "2.0.0",
-                    "paid-skill", "free-skill-a", "free-skill-b");
+            upstream.pages.put(1, registryCatalogPage(namespace, "2.0.0",
+                    "paid-skill", "free-skill-a", "free-skill-b"));
             long sourceId = createEnabledRegistrySource(upstream.baseUrl());
             UUID taskId = insertRegistryScanBatch(sourceId);
 
@@ -3125,7 +3154,7 @@ class GithubSyncHttpIngestionInteropTest {
             upstream.start();
             upstream.packages.put("small-skill", registrySkillPackage("small-skill"));
             upstream.oversized.add("big-skill");
-            upstream.pageBody = registryCatalogPage(namespace, "3.0.0", "big-skill", "small-skill");
+            upstream.pages.put(1, registryCatalogPage(namespace, "3.0.0", "big-skill", "small-skill"));
             long sourceId = createEnabledRegistrySource(upstream.baseUrl());
             UUID taskId = insertRegistryScanBatch(sourceId);
 
@@ -3154,7 +3183,7 @@ class GithubSyncHttpIngestionInteropTest {
         try (RegistryUpstreamStub upstream = new RegistryUpstreamStub()) {
             upstream.start();
             upstream.packages.put("code-review", registrySkillPackage("code-review"));
-            upstream.pageBody = registryCatalogPage(namespace, "1.4.0", "code-review");
+            upstream.pages.put(1, registryCatalogPage(namespace, "1.4.0", "code-review"));
             long sourceId = createEnabledRegistrySource(upstream.baseUrl());
             UUID taskId = insertRegistryScanBatch(sourceId);
 
@@ -3167,6 +3196,90 @@ class GithubSyncHttpIngestionInteropTest {
             assertThat(jdbc.queryForObject("""
                     SELECT count(*) FROM github_sync_package_ingestion WHERE task_id = ?
                     """, Integer.class, taskId)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void registrySyncPlatformPauseStopsInFlightBatchAndResumesFromCursor() throws Exception {
+        settleLeftoverRegistryBatches();
+        String namespace = "anthropic";
+        try (RegistryUpstreamStub upstream = new RegistryUpstreamStub()) {
+            upstream.start();
+            upstream.packages.put("page-one-skill", registrySkillPackage("page-one-skill"));
+            upstream.packages.put("held-skill", registrySkillPackage("held-skill"));
+            upstream.pages.put(1, registryCatalogPage(namespace, "1.0.0", "page-one-skill"));
+            upstream.pages.put(2, registryCatalogPage(namespace, "1.0.0", "held-skill"));
+            long sourceId = createEnabledRegistrySource(upstream.baseUrl());
+            UUID taskId = insertRegistryScanBatch(sourceId, 1, 2);
+            upstream.holdPackage("held-skill");
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+            try {
+                Future<String> run = executor.submit(
+                        () -> runRegistrySyncWorker(taskId, upstream.host(), false));
+                Instant deadline = Instant.now().plusSeconds(30);
+                while (!upstream.downloadRequests.contains("held-skill")
+                        && Instant.now().isBefore(deadline)) {
+                    Thread.sleep(50);
+                }
+                assertThat(upstream.downloadRequests).contains("held-skill");
+                // Page one finished and its cursor persisted before the held download.
+                assertThat(jdbc.queryForObject(
+                        "SELECT cursor_page FROM registry_sync_task WHERE id = ?", Integer.class, taskId))
+                        .isEqualTo(1);
+
+                var before = platformControls.get();
+                platformControls.update(before.version(), true, "interop-admin");
+                assertThat(run.get(120, TimeUnit.SECONDS)).contains("PASS");
+                Map<String, Object> settled = jdbc.queryForMap("""
+                        SELECT status, cursor_page, platform_stop_ack_at, lease_token_hash
+                        FROM registry_sync_task WHERE id = ?
+                        """, taskId);
+                assertThat(settled.get("status")).isEqualTo("PENDING");
+                assertThat(((Number) settled.get("cursor_page")).intValue()).isEqualTo(1);
+                assertThat(settled.get("platform_stop_ack_at")).isNotNull();
+                assertThat(settled.get("lease_token_hash")).isNull();
+                assertThat(platformControls.get().state()).isEqualTo("PAUSED");
+                // One platform pause stops issuance for both catalogs.
+                assertThat(jdbc.queryForObject("""
+                        SELECT bool_and(paused) FROM github_platform_collection_control
+                        """, Boolean.class)).isTrue();
+
+                HttpResponse<String> refusedClaim = HttpClient.newHttpClient().send(
+                        HttpRequest.newBuilder(URI.create(baseUrl() + "/internal/github-sync/v1/tasks/claim"))
+                                .header("Authorization", "Bearer " + SERVICE_TOKEN)
+                                .header("Content-Type", "application/json")
+                                .POST(HttpRequest.BodyPublishers.ofString("""
+                                        {"protocolMajor":1,"kind":"REGISTRY_SYNC","workerId":"registry-pause-gate",
+                                         "capabilities":["registry-sync/v1","platform-pause/v1"]}
+                                        """)).build(), HttpResponse.BodyHandlers.ofString());
+                assertThat(refusedClaim.statusCode()).isEqualTo(204);
+                assertThat(refusedClaim.body()).isEmpty();
+
+                upstream.releaseHold();
+                upstream.listRequests.clear();
+                upstream.downloadRequests.clear();
+                platformControls.update(platformControls.get().version(), false, "interop-admin");
+                assertThat(jdbc.queryForObject("""
+                        SELECT bool_and(NOT paused) FROM github_platform_collection_control
+                        """, Boolean.class)).isTrue();
+                assertThat(runRegistrySyncWorker(taskId, upstream.host(), false)).contains("PASS");
+                // The settled window itself resumed: the cursor page is re-scanned (its
+                // delivered skill skips via R8) and only the interrupted page downloads.
+                assertThat(upstream.listRequests).containsExactly(1, 2);
+                assertThat(upstream.downloadRequests).containsExactly("held-skill");
+                assertThat(jdbc.queryForObject(
+                        "SELECT status FROM registry_sync_task WHERE id = ?", String.class, taskId))
+                        .isEqualTo("ACQUISITION_COMPLETE");
+                assertThat(jdbc.queryForObject("""
+                        SELECT count(*) FROM github_sync_package_ingestion WHERE task_id = ?
+                        """, Integer.class, taskId)).isEqualTo(2);
+            } finally {
+                upstream.releaseHold();
+                executor.shutdownNow();
+                if (platformControls.get().desiredPaused()) {
+                    platformControls.update(platformControls.get().version(), false, "interop-admin");
+                }
+            }
         }
     }
 
@@ -3206,11 +3319,15 @@ class GithubSyncHttpIngestionInteropTest {
     }
 
     private UUID insertRegistryScanBatch(long sourceId) {
+        return insertRegistryScanBatch(sourceId, 1, 1);
+    }
+
+    private UUID insertRegistryScanBatch(long sourceId, int pageFrom, int pageTo) {
         UUID taskId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO registry_sync_task (id, source_id, page_from, page_to, page_size, status)
-                VALUES (?, ?, 1, 1, 100, 'PENDING')
-                """, taskId, sourceId);
+                VALUES (?, ?, ?, ?, 100, 'PENDING')
+                """, taskId, sourceId, pageFrom, pageTo);
         return taskId;
     }
 
