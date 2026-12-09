@@ -521,7 +521,7 @@
           "tr": "Server image"
         },
         "type": "text",
-        "default": "ghcr.io/1123786563/skillhub-server:sha-98307b8",
+        "default": "ghcr.io/1123786563/skillhub-server:sha-035f460",
         "required": true
       },
       {
@@ -541,7 +541,7 @@
           "tr": "Web image"
         },
         "type": "text",
-        "default": "ghcr.io/1123786563/skillhub-web:sha-98307b8",
+        "default": "ghcr.io/1123786563/skillhub-web:sha-035f460",
         "required": true
       },
       {
@@ -561,7 +561,7 @@
           "tr": "Scanner image"
         },
         "type": "text",
-        "default": "ghcr.io/1123786563/skillhub-scanner:sha-98307b8",
+        "default": "ghcr.io/1123786563/skillhub-scanner:sha-035f460",
         "required": true
       },
       {
@@ -581,7 +581,7 @@
           "tr": "GitHub sync worker image"
         },
         "type": "text",
-        "default": "ghcr.io/1123786563/skillhub-github-sync:sha-98307b8",
+        "default": "ghcr.io/1123786563/skillhub-github-sync:sha-035f460",
         "required": true
       },
       {
