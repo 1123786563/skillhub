@@ -11,10 +11,17 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.function.BooleanSupplier;
 
 @Component
 public class GithubSyncStagedUploadCleanupTask {
     private static final Logger log = LoggerFactory.getLogger(GithubSyncStagedUploadCleanupTask.class);
+    /** The repositories' claim ceiling; a full batch means more objects are waiting. */
+    static final int BATCH_SIZE = 100;
+    /** A full sync stages skills faster than one batch per run removes, so a run keeps claiming up to this bound. */
+    static final int MAX_BATCHES_PER_RUN = 10;
+
     private final GithubSyncUploadRepository uploads;
     private final GithubSyncIngestionRepository ingestions;
     private final ObjectStorageService storage;
@@ -34,8 +41,21 @@ public class GithubSyncStagedUploadCleanupTask {
 
     @Scheduled(fixedDelayString = "${skillhub.github-sync.upload-cleanup-interval-ms:300000}")
     public void cleanup() {
-        for (GithubSyncUploadRepository.CleanupUpload upload :
-                uploads.claimCleanup(Instant.now(), signedUrlGrace, 100)) {
+        drain(this::cleanStagedUploads);
+        drain(this::cleanTerminalIngestions);
+    }
+
+    private void drain(BooleanSupplier batch) {
+        for (int claimed = 0; claimed < MAX_BATCHES_PER_RUN && batch.getAsBoolean(); claimed++) {
+            // Each batch removes its own objects; only a full one leaves work for the next claim.
+        }
+    }
+
+    /** @return whether the batch was full, i.e. more objects are waiting. */
+    private boolean cleanStagedUploads() {
+        List<GithubSyncUploadRepository.CleanupUpload> batch =
+                uploads.claimCleanup(Instant.now(), signedUrlGrace, BATCH_SIZE);
+        for (GithubSyncUploadRepository.CleanupUpload upload : batch) {
             try {
                 storage.deleteObject(upload.objectKey());
                 uploads.markCleaned(upload.uploadId(), Instant.now());
@@ -44,8 +64,14 @@ public class GithubSyncStagedUploadCleanupTask {
                         upload.uploadId(), exception.getClass().getSimpleName());
             }
         }
-        for (GithubSyncIngestionRepository.CleanupIngestion ingestion :
-                ingestions.claimCleanup(Instant.now(), signedUrlGrace, 100)) {
+        return batch.size() == BATCH_SIZE;
+    }
+
+    /** @return whether the batch was full, i.e. more objects are waiting. */
+    private boolean cleanTerminalIngestions() {
+        List<GithubSyncIngestionRepository.CleanupIngestion> batch =
+                ingestions.claimCleanup(Instant.now(), signedUrlGrace, BATCH_SIZE);
+        for (GithubSyncIngestionRepository.CleanupIngestion ingestion : batch) {
             try {
                 storage.deleteObject(ingestion.objectKey());
                 ingestions.markCleaned(ingestion.id(), Instant.now());
@@ -54,5 +80,6 @@ public class GithubSyncStagedUploadCleanupTask {
                         ingestion.id(), exception.getClass().getSimpleName());
             }
         }
+        return batch.size() == BATCH_SIZE;
     }
 }
