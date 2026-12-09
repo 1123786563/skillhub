@@ -1,5 +1,7 @@
 package com.iflytek.skillhub.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.time.Instant;
 
 public record ReviewTaskResponse(
@@ -32,7 +34,9 @@ public record ReviewTaskResponse(
         String decisionMethod,
         String decisionScanTaskId,
         String autoPublicationGrantId,
-        String scanVerdict
+        String scanVerdict,
+        /** Upstream-declared version of a synced Skill version; absent when {@code version} is the label to show. */
+        @JsonInclude(JsonInclude.Include.NON_NULL) String displayVersion
 ) {
     public ReviewTaskResponse(Long id, Long skillVersionId, String namespace, String skillSlug,
             String version, String status, String submittedBy, String submittedByName,
@@ -44,7 +48,7 @@ public record ReviewTaskResponse(
                 reviewedBy, reviewedByName, reviewComment, submittedAt, reviewedAt, subjectType,
                 subjectId, subjectVersionId, subjectSlug, avatarCandidateId, avatarRemoval,
                 previousVisibility, requestedVisibility, originType, null, null, null, false,
-                null, null, null, null);
+                null, null, null, null, null);
     }
 
     public ReviewTaskResponse withReviewPermission(boolean allowed) {
@@ -53,7 +57,7 @@ public record ReviewTaskResponse(
                 submittedAt, reviewedAt, subjectType, subjectId, subjectVersionId, subjectSlug,
                 avatarCandidateId, avatarRemoval, previousVisibility, requestedVisibility,
                 originType, displayName, summary, reviewKind, allowed,
-                decisionMethod, decisionScanTaskId, autoPublicationGrantId, scanVerdict);
+                decisionMethod, decisionScanTaskId, autoPublicationGrantId, scanVerdict, displayVersion);
     }
 
     public ReviewTaskResponse withPresentation(String displayName, String summary, String reviewKind, String scanVerdict) {
@@ -62,7 +66,16 @@ public record ReviewTaskResponse(
                 submittedAt, reviewedAt, subjectType, subjectId, subjectVersionId, subjectSlug,
                 avatarCandidateId, avatarRemoval, previousVisibility, requestedVisibility,
                 originType, displayName, summary, reviewKind, canReview,
-                decisionMethod, decisionScanTaskId, autoPublicationGrantId, scanVerdict);
+                decisionMethod, decisionScanTaskId, autoPublicationGrantId, scanVerdict, displayVersion);
+    }
+
+    public ReviewTaskResponse withDisplayVersion(String value) {
+        return new ReviewTaskResponse(id, skillVersionId, namespace, skillSlug, version, status,
+                submittedBy, submittedByName, reviewedBy, reviewedByName, reviewComment,
+                submittedAt, reviewedAt, subjectType, subjectId, subjectVersionId, subjectSlug,
+                avatarCandidateId, avatarRemoval, previousVisibility, requestedVisibility,
+                originType, displayName, summary, reviewKind, canReview,
+                decisionMethod, decisionScanTaskId, autoPublicationGrantId, scanVerdict, value);
     }
 
     /**
@@ -75,7 +88,7 @@ public record ReviewTaskResponse(
                 submittedAt, reviewedAt, subjectType, subjectId, subjectVersionId, subjectSlug,
                 avatarCandidateId, avatarRemoval, previousVisibility, requestedVisibility,
                 originType, displayName, summary, reviewKind, canReview,
-                method, scanTaskId, grantId, scanVerdict);
+                method, scanTaskId, grantId, scanVerdict, displayVersion);
     }
 
     public ReviewTaskResponse(Long id, Long skillVersionId, String namespace, String skillSlug, String version, String status, String submittedBy, String submittedByName, String reviewedBy, String reviewedByName, String reviewComment, Instant submittedAt, Instant reviewedAt, String subjectType, Long subjectId, Long subjectVersionId, String subjectSlug, String originType) {

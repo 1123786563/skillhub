@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
 import { copyToClipboard } from '@/shared/lib/clipboard'
 import { SkillVersionCompareContent } from '@/features/skill/skill-version-compare-content'
+import { skillVersionLabel } from '@/features/skill/version-label'
 import { rememberMySkillsScroll, readMySkillsScroll, takeMySkillsScroll } from './my-skills-scroll'
 import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
@@ -502,8 +503,8 @@ export function MySkillsPage() {
               const coordinate = `@${skill.namespace}/${skill.slug}`
               const visibilityLabel = t(`publish.visibilityOptions.${skill.visibility === 'PRIVATE' ? 'private' : skill.visibility === 'NAMESPACE_ONLY' ? 'namespaceOnly' : 'public'}`)
               const versionLabel = preview && publishedVersion
-                ? t('mySkills.versionDifference', { version: preview.version, published: publishedVersion.version })
-                : headlineVersion ? `v${headlineVersion.version}` : ''
+                ? t('mySkills.versionDifference', { version: preview.displayVersion ?? preview.version, published: publishedVersion.displayVersion ?? publishedVersion.version })
+                : headlineVersion ? skillVersionLabel(headlineVersion) : ''
               const managementNotes = [
                 ...(ownerReadOnly ? [t('mySkills.ownerReadOnly')] : []),
                 ...(skill.managementState?.promotionRole ? [t(`mySkills.promotionRoles.${skill.managementState.promotionRole}`)] : []),

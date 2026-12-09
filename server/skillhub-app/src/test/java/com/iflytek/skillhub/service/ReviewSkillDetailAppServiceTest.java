@@ -106,6 +106,9 @@ class ReviewSkillDetailAppServiceTest {
         assertThat(response.skill().ownerPreviewVersion().displayName()).isEqualTo("网页新标题");
         assertThat(response.versions().get(0).syncRevision()).isEqualTo(3);
         assertThat(response.versions().get(1).syncRevision()).isNull();
+        assertThat(response.versions().get(0).displayVersion()).as("upstream declared no version").isEqualTo("0.0.3");
+        assertThat(response.skill().ownerPreviewVersion().displayVersion()).isEqualTo("0.0.3");
+        assertThat(response.versions().get(1).displayVersion()).isNull();
 
         assertThat(response.downloadUrl()).isEqualTo("/api/v1/reviews/42/download");
         assertThat(response.documentationPath()).isEqualTo("README.md");

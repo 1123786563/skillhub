@@ -9,6 +9,8 @@ interface SkillInstructionsProps {
   namespace: string
   slug: string
   version?: string
+  /** Label shown in the heading when the stored version is not what people should read. */
+  versionLabel?: string
   skillId?: number
   available: boolean
   loading: boolean
@@ -17,7 +19,7 @@ interface SkillInstructionsProps {
   onLinkClick: (href: string, event: MouseEvent<HTMLAnchorElement>) => void
 }
 
-export function SkillInstructions({ namespace, slug, version, skillId, available, loading, error, retryFiles, onLinkClick }: SkillInstructionsProps) {
+export function SkillInstructions({ namespace, slug, version, versionLabel, skillId, available, loading, error, retryFiles, onLinkClick }: SkillInstructionsProps) {
   const { t } = useTranslation()
   const [source, setSource] = useState(false)
   const query = useSkillFile(namespace, slug, version, 'SKILL.md', available && !error && !loading, skillId)
@@ -41,7 +43,7 @@ export function SkillInstructions({ namespace, slug, version, skillId, available
   return (
     <Card className="min-w-0 p-4 sm:p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <code className="text-sm text-muted-foreground">SKILL.md · {version}</code>
+        <code className="text-sm text-muted-foreground">SKILL.md · {versionLabel ?? version}</code>
         <Button data-analytics-id="skill.instructions.source.toggle" variant="outline" size="sm"
           aria-pressed={source} onClick={() => setSource(!source)}>
           {t(source ? 'skillDetail.instructionsRendered' : 'skillDetail.instructionsSource')}

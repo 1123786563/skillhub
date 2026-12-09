@@ -1,5 +1,6 @@
 package com.iflytek.skillhub.domain.skill.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -10,6 +11,7 @@ import com.iflytek.skillhub.domain.skill.SkillInstallability;
 import com.iflytek.skillhub.domain.skill.SkillVersion;
 import com.iflytek.skillhub.domain.skill.SkillVersionRepository;
 import com.iflytek.skillhub.domain.skill.SkillVersionStatus;
+import java.io.IOException;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +74,30 @@ public class SkillLifecycleProjectionService {
         this.skillVersionRepository = skillVersionRepository;
         this.metadataReader = objectMapper.readerFor(SkillMetadata.class)
                 .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+    }
+
+    private static final ObjectMapper METADATA_TREE = new ObjectMapper();
+
+    /**
+     * Version label for people. A synced version shows the version its upstream SKILL.md declares;
+     * when upstream declares none, its content revisions are numbered 0.0.1, 0.0.2, … The stored
+     * version stays the content-addressed identity used for install and download. Null for
+     * hand-uploaded versions, whose stored version is already what people should see.
+     */
+    public static String displayVersion(String parsedMetadataJson, Integer syncRevision) {
+        if (syncRevision == null) {
+            return null;
+        }
+        String declared = null;
+        if (parsedMetadataJson != null) {
+            try {
+                JsonNode node = METADATA_TREE.readTree(parsedMetadataJson).path("upstreamVersion");
+                declared = node.isTextual() ? node.asText().trim().replaceFirst("^[vV](?=\\d)", "") : null;
+            } catch (IOException ignored) {
+                // A malformed legacy snapshot counts as undeclared.
+            }
+        }
+        return declared == null || declared.isEmpty() ? "0.0." + syncRevision : declared;
     }
 
     /**

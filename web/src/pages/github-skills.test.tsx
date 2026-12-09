@@ -20,14 +20,14 @@ const skill: SkillSummary = {
   namespace: 'github',
   updatedAt: '2026-10-12T00:00:00Z',
   canSubmitPromotion: false,
-  headlineVersion: { id: 2, version: '0.0.0-g' + 'a'.repeat(40), status: 'PUBLISHED', syncRevision: 2 },
-  publishedVersion: { id: 2, version: '0.0.0-g' + 'a'.repeat(40), status: 'PUBLISHED', syncRevision: 2 },
+  headlineVersion: { id: 2, version: '0.0.0-g' + 'a'.repeat(40), status: 'PUBLISHED', syncRevision: 2, displayVersion: '1.4.0' },
+  publishedVersion: { id: 2, version: '0.0.0-g' + 'a'.repeat(40), status: 'PUBLISHED', syncRevision: 2, displayVersion: '1.4.0' },
 }
 
 describe('GithubCatalogSkillRow', () => {
-  it('shows the sync revision without exposing the long technical version in the market row', () => {
+  it('shows the upstream-declared version without exposing the long technical version in the market row', () => {
     const html = renderToStaticMarkup(createElement(GithubCatalogSkillRow, { skill, onOpen: () => {} }))
-    expect(html).toContain('review.githubRevisionValue:2')
+    expect(html).toContain('v1.4.0')
     expect(html).not.toContain(skill.publishedVersion?.version)
   })
 

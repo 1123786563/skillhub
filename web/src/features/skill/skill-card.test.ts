@@ -107,4 +107,28 @@ describe('skill-card module exports', () => {
     expect(html).toContain('nist-csf')
     expect(html).toContain('+1')
   })
+
+  it('labels a synced version with its upstream-declared version instead of the technical one', () => {
+    const technicalVersion = '0.0.0-g' + 'a'.repeat(40)
+    const html = renderToStaticMarkup(
+      createElement(SkillCard, {
+        skill: {
+          id: 1,
+          slug: 'pdf-master',
+          displayName: 'Pdf Master',
+          summary: 'Handles PDFs',
+          downloadCount: 10,
+          starCount: 2,
+          ratingCount: 0,
+          namespace: 'skillhub-cn',
+          updatedAt: '2026-12-09T00:00:00Z',
+          canSubmitPromotion: false,
+          headlineVersion: { id: 11, version: technicalVersion, status: 'PUBLISHED', syncRevision: 1, displayVersion: '1.1.0' },
+        },
+      })
+    )
+
+    expect(html).toContain('>v1.1.0<')
+    expect(html).not.toContain(technicalVersion)
+  })
 })

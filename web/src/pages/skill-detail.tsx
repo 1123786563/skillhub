@@ -4,6 +4,7 @@ import { Link, useParams, useNavigate, useRouterState, useSearch } from '@tansta
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowUpCircle, Boxes, ChevronDown, ChevronUp, Clock, Folder, Globe, Lock, RefreshCw, ShieldCheck, Terminal, User, Users } from 'lucide-react'
 import { SkillInstructions } from '@/features/skill/skill-instructions'
+import { skillVersionLabel } from '@/features/skill/version-label'
 import { useCrossSourceTwin } from '@/features/skill/cross-source-twin'
 import { CrossSourceTwinNotice } from '@/features/skill/cross-source-twin-notice'
 import { MarkdownRenderer } from '@/features/skill/markdown-renderer'
@@ -1128,7 +1129,7 @@ export function SkillDetailPage() {
           </TabsContent>
 
           <TabsContent value="instructions" className="mt-6">
-            <SkillInstructions key={`${namespace}/${slug}/${selectedVersion}`} namespace={qns} slug={qslug} version={selectedVersion} skillId={skillId} available={!unavailableVersion && Boolean(files?.some(file => file.filePath === 'SKILL.md'))} loading={Boolean(filesLoading)} error={filesError} retryFiles={() => void retryFiles()} onLinkClick={(href, event) => handlePackageMarkdownLinkClick(href, event, 'SKILL.md')} />
+            <SkillInstructions key={`${namespace}/${slug}/${selectedVersion}`} namespace={qns} slug={qslug} version={selectedVersion} versionLabel={selectedVersionEntry ? skillVersionLabel(selectedVersionEntry) : undefined} skillId={skillId} available={!unavailableVersion && Boolean(files?.some(file => file.filePath === 'SKILL.md'))} loading={Boolean(filesLoading)} error={filesError} retryFiles={() => void retryFiles()} onLinkClick={(href, event) => handlePackageMarkdownLinkClick(href, event, 'SKILL.md')} />
           </TabsContent>
           <TabsContent value="files" className="mt-6">
             {files && files.length > 0 ? (
@@ -1149,9 +1150,9 @@ export function SkillDetailPage() {
                       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-2">
                         <span className="font-semibold font-heading text-foreground flex items-center gap-2 flex-wrap min-w-0">
                           <span className="px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-sm font-mono">
-                            {version.syncRevision ? t('review.githubRevisionValue', { count: version.syncRevision }) : `v${version.version}`}
+                            {skillVersionLabel(version)}
                           </span>
-                          {version.syncRevision && <span className="max-w-full break-all text-xs font-normal text-muted-foreground">{version.version}</span>}
+                          {version.syncRevision ? <span className="text-xs font-normal text-muted-foreground">{t('review.githubRevisionValue', { count: version.syncRevision })}</span> : null}
                           {version.status && (
                             <span className="rounded-full border border-border/60 bg-secondary/40 px-2.5 py-0.5 text-xs text-muted-foreground">
                               {resolveVersionStatusLabel(version.status)}
@@ -1285,9 +1286,7 @@ export function SkillDetailPage() {
           <div className="flex items-center justify-between">
             <div className="text-sm text-muted-foreground">{t('skillDetail.version')}</div>
             <div className="max-w-[11rem] break-all text-right font-mono font-semibold leading-snug text-foreground">
-              {selectedVersionEntry ? selectedVersionEntry.syncRevision != null
-                ? t('review.githubRevisionValue', { count: selectedVersionEntry.syncRevision })
-                : `v${selectedVersionEntry.version}` : '—'}
+              {selectedVersionEntry ? skillVersionLabel(selectedVersionEntry) : '—'}
             </div>
           </div>
 
@@ -1476,7 +1475,7 @@ export function SkillDetailPage() {
                   {t('skillDetail.pendingReviewVersionLabel')}
                 </div>
                 <div className="mt-2 break-all font-mono text-sm font-semibold leading-snug text-foreground">
-                  v{ownerPreviewVersion.version}
+                  {skillVersionLabel(ownerPreviewVersion)}
                 </div>
               </div>
               <div className="rounded-xl border border-amber-500/20 bg-background/70 p-3">
@@ -1569,7 +1568,7 @@ export function SkillDetailPage() {
                   {t('skillDetail.lifecyclePublicVersionLabel')}
                 </div>
                 <div className="mt-2 text-sm font-semibold text-foreground">
-                  {publishedVersion ? `v${publishedVersion.version}` : t('skillDetail.lifecycleNoPublishedVersion')}
+                  {publishedVersion ? skillVersionLabel(publishedVersion) : t('skillDetail.lifecycleNoPublishedVersion')}
                 </div>
               </div>
               <div className="rounded-xl border border-border/60 bg-secondary/20 p-3">
@@ -1578,7 +1577,7 @@ export function SkillDetailPage() {
                 </div>
                 <div className="mt-2 text-sm font-semibold text-foreground">
                   {hasPendingOwnerPreview && ownerPreviewVersion
-                    ? t('skillDetail.lifecyclePendingVersionValue', { version: ownerPreviewVersion.version })
+                    ? t('skillDetail.lifecyclePendingVersionValue', { version: ownerPreviewVersion.displayVersion ?? ownerPreviewVersion.version })
                     : t('skillDetail.lifecycleNoPendingVersion')}
                 </div>
               </div>
@@ -1642,7 +1641,7 @@ export function SkillDetailPage() {
                       </SelectTrigger>
                       <SelectContent>
                         {publishedVersions.map((version) => (
-                          <SelectItem data-analytics-id="skill.promotion.version" key={version.id} value={String(version.id)}>v{version.version}</SelectItem>
+                          <SelectItem data-analytics-id="skill.promotion.version" key={version.id} value={String(version.id)}>{skillVersionLabel(version)}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>

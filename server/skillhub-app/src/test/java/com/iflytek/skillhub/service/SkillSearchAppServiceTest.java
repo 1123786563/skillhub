@@ -204,6 +204,7 @@ class SkillSearchAppServiceTest {
 
         SkillVersion firstVersion = publishedVersion(10L, 101L, "1.0.0");
         setField(firstVersion, "githubSyncRevision", 2);
+        firstVersion.setParsedMetadataJson("{\"upstreamVersion\":\"v1.4.0\"}");
         SkillVersion secondVersion = publishedVersion(11L, 102L, "2.0.0");
 
         Namespace namespace = new Namespace("team-a", "Team A", "owner-1");
@@ -221,6 +222,8 @@ class SkillSearchAppServiceTest {
         assertEquals(2, response.items().size());
         assertEquals("1.0.0", response.items().get(0).publishedVersion().version());
         assertEquals(2, response.items().get(0).publishedVersion().syncRevision());
+        assertEquals("1.4.0", response.items().get(0).publishedVersion().displayVersion());
+        assertNull(response.items().get(1).publishedVersion().displayVersion());
         assertEquals("2.0.0", response.items().get(1).publishedVersion().version());
         assertNull(response.items().get(1).publishedVersion().syncRevision());
         verify(skillVersionRepository, times(1)).findByIdIn(List.of(101L, 102L));

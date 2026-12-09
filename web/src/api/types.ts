@@ -336,6 +336,8 @@ export interface SkillLifecycleVersion {
   version: string
   status: string
   syncRevision?: number | null
+  /** Synced versions only: the upstream-declared version, or 0.0.<revision> when upstream declared none. */
+  displayVersion?: string | null
 }
 
 export interface ComplianceEvidence {
@@ -460,6 +462,7 @@ export interface SkillVersion {
   publishedAt: string
   downloadAvailable: boolean
   complianceSnapshot?: ComplianceSnapshot
+  displayVersion?: string | null
 }
 
 export interface SkillVersionDetail {
@@ -656,6 +659,7 @@ export interface ReviewTask {
   namespace: string
   skillSlug?: string | null
   version: string | null
+  displayVersion?: string | null
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUPERSEDED'
   submittedBy: string
   submittedByName?: string

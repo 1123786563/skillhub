@@ -13,6 +13,7 @@ import { getHeadlineVersion } from '@/shared/lib/skill-lifecycle'
 import { formatCompactCount } from '@/shared/lib/number-format'
 import { GithubRepositoryResults } from '@/features/github-sync/github-repository-results'
 import { SkillAvatar } from '@/features/skill/skill-avatar'
+import { skillVersionLabel } from '@/features/skill/version-label'
 import { APP_SHELL_PAGE_CLASS_NAME } from '@/app/page-shell-style'
 import '@/features/github-sync/github-catalog.css'
 
@@ -33,7 +34,7 @@ export function GithubCatalogSkillRow({ skill, onOpen }: { skill: SkillSummary; 
     <p className="my-4 line-clamp-2 min-h-10 text-sm leading-5 text-muted-foreground">{skill.summary || t('githubCatalog.noSummary')}</p>
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
-        {version?.syncRevision ? <span>{t('review.githubRevisionValue', { count: version.syncRevision })}</span> : version ? <code>v{version.version}</code> : null}
+        {version ? <code>{skillVersionLabel(version)}</code> : null}
         <span className="inline-flex items-center gap-1"><Download className="size-3.5" aria-hidden="true" />{formatCompactCount(skill.downloadCount)}</span>
       </div>
       <Button data-analytics-id="skill.detail.open" variant="ghost" size="sm" onClick={onOpen}>

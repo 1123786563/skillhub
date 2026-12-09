@@ -168,7 +168,9 @@ public class ReviewSkillDetailAppService {
                         version.getPublishedAt(),
                         version.getId().equals(snapshot.activeVersion().getId())
                                 || skillQueryService.isDownloadAvailable(version),
-                        complianceSnapshotProjectionService.fromParsedMetadataJson(version.getParsedMetadataJson())
+                        complianceSnapshotProjectionService.fromParsedMetadataJson(version.getParsedMetadataJson()),
+                        com.iflytek.skillhub.domain.skill.service.SkillLifecycleProjectionService.displayVersion(
+                                version.getParsedMetadataJson(), version.getGithubSyncRevision())
                 ))
                 .toList();
 
@@ -369,7 +371,9 @@ public class ReviewSkillDetailAppService {
             }
         }
         return new SkillLifecycleVersionResponse(version.getId(), version.getVersion(), version.getStatus().name(),
-                metadata == null ? null : metadata.displayName(), metadata == null ? null : metadata.shortDescription(), version.getGithubSyncRevision());
+                metadata == null ? null : metadata.displayName(), metadata == null ? null : metadata.shortDescription(), version.getGithubSyncRevision(),
+                com.iflytek.skillhub.domain.skill.service.SkillLifecycleProjectionService.displayVersion(
+                        version.getParsedMetadataJson(), version.getGithubSyncRevision()));
     }
 
     private record ReviewAccessContext(ReviewTask task, Namespace namespace, String userId, boolean reviewer) {}

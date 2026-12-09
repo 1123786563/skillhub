@@ -70,7 +70,7 @@ export function ReviewSkillDetailSection({ detail, isLoading, hasError, reviewId
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border/60 pb-5">
           <div className="space-y-2">
             <h2 className="text-xl font-semibold">{t('reviewWorkbench.displayContent')}</h2>
-            <p className="text-xs leading-5 text-muted-foreground">{t('reviewWorkbench.boundContent', { version: detail.activeVersion })}</p>
+            <p className="text-xs leading-5 text-muted-foreground">{t('reviewWorkbench.boundContent', { version: detail.versions.find((version) => version.version === detail.activeVersion)?.displayVersion ?? detail.activeVersion })}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button data-analytics-id="review.files.expand" type="button" size="sm" variant="outline" aria-expanded={filesExpanded} aria-controls={filesRegionId} onClick={() => setFilesExpanded((expanded) => !expanded)}>

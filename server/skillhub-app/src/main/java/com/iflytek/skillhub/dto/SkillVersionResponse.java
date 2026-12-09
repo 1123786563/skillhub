@@ -1,5 +1,6 @@
 package com.iflytek.skillhub.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 
@@ -13,5 +14,7 @@ public record SkillVersionResponse(
         long totalSize,
         @Schema(nullable = true) Instant publishedAt,
         boolean downloadAvailable,
-        ComplianceSnapshotResponse complianceSnapshot
+        ComplianceSnapshotResponse complianceSnapshot,
+        /** Upstream-declared version of a synced version; absent when {@code version} is the label to show. */
+        @JsonInclude(JsonInclude.Include.NON_NULL) String displayVersion
 ) {}

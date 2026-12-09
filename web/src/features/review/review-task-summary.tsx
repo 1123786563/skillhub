@@ -34,7 +34,7 @@ export function ReviewTaskHeader({ review, detail, title, hasBaseline, submitted
   const { t } = useTranslation()
   const kind = reviewRequestKey(review, hasBaseline)
   const metadataOnly = review.subjectType === 'SKILL_METADATA' && !review.requestedVisibility
-  const version = metadataOnly ? null : detail?.activeVersion ?? review.version
+  const version = metadataOnly ? null : review.displayVersion ?? detail?.activeVersion ?? review.version
   const visibility = review.requestedVisibility
     ? `${t(`skillVisibility.${review.previousVisibility}`)} → ${t(`skillVisibility.${review.requestedVisibility}`)}`
     : (resourceVisibility || detail?.skill.visibility) ? t(`skillVisibility.${resourceVisibility || detail?.skill.visibility}`) : null

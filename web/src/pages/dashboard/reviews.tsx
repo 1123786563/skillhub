@@ -125,7 +125,7 @@ export function ReviewsPage() {
       <div className="min-w-0">
         <p className="break-words text-sm font-semibold">{name || t('reviewCenter.unknownObject')}</p>
         <p className="mt-1 break-all text-xs text-muted-foreground">@{review.namespace}/{slug}</p>
-        <p className="mt-1 break-words text-xs text-muted-foreground">{t(review.subjectType === 'SUITE_VERSION' ? 'suite.resourceTypeSuite' : 'suite.resourceTypeSkill')}{review.version ? ` · ${review.version}` : ''}</p>
+        <p className="mt-1 break-words text-xs text-muted-foreground">{t(review.subjectType === 'SUITE_VERSION' ? 'suite.resourceTypeSuite' : 'suite.resourceTypeSkill')}{(review.displayVersion ?? review.version) ? ` · ${review.displayVersion ?? review.version}` : ''}</p>
       </div>
     </div>
   }

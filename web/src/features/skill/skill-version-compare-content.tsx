@@ -4,6 +4,7 @@ import { useSkillVersionCompare, useSkillVersions } from '@/shared/hooks/use-ski
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
+import { skillVersionLabel } from '@/features/skill/version-label'
 
 function toDiffSectionId(path: string) {
   return `diff-${encodeURIComponent(path)}`
@@ -169,7 +170,7 @@ export function SkillVersionCompareContent({ namespace, slug, from = '', to = ''
             <SelectContent>
               {publishedVersions.map((version) => (
                 <SelectItem data-analytics-id="skill.comparison.base" key={version.id} value={version.version} disabled={version.version === normalizedVersions.to}>
-                  v{version.version}
+                  {skillVersionLabel(version)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -192,7 +193,7 @@ export function SkillVersionCompareContent({ namespace, slug, from = '', to = ''
             <SelectContent>
               {publishedVersions.map((version) => (
                 <SelectItem data-analytics-id="skill.comparison.head" key={version.id} value={version.version} disabled={version.version === normalizedVersions.from}>
-                  v{version.version}
+                  {skillVersionLabel(version)}
                 </SelectItem>
               ))}
             </SelectContent>

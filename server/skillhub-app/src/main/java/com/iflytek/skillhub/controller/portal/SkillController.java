@@ -231,7 +231,8 @@ public class SkillController extends BaseApiController {
                 v.getTotalSize(),
                 v.getPublishedAt(),
                 skillQueryService.isDownloadAvailable(v, userId),
-                complianceSnapshotProjectionService.fromParsedMetadataJson(v.getParsedMetadataJson())
+                complianceSnapshotProjectionService.fromParsedMetadataJson(v.getParsedMetadataJson()),
+                SkillLifecycleProjectionService.displayVersion(v.getParsedMetadataJson(), v.getGithubSyncRevision())
         )));
 
         return ok("response.success.read", response);
@@ -574,7 +575,8 @@ public class SkillController extends BaseApiController {
             return null;
         }
         return new SkillLifecycleVersionResponse(projection.id(), projection.version(), projection.status(),
-                projection.displayName(), projection.summary(), projection.syncRevision());
+                projection.displayName(), projection.summary(), projection.syncRevision(),
+                SkillLifecycleProjectionService.displayVersion(projection.parsedMetadataJson(), projection.syncRevision()));
     }
 
     private SkillVersionCompareResponse toCompareResponse(SkillQueryService.SkillVersionCompareDTO compare) {

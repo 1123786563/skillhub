@@ -118,7 +118,7 @@
 
 是否升版依据规范化包文件和许可证证据的内容指纹，不依据 GitHub commit 字符串。不同 commit 的内容相同则记为 `NO_CHANGE`；包内许可证文件变化会产生新指纹并重新进入同步审核。内容指纹只用于同一来源绑定的内容判断，不能证明许可证法律有效性。
 
-每个 Skill 另有持久化的 `syncRevision` 内容修订号。首次同步为 1；与最近同步目标内容不同则加 1；已拒绝内容显式重试时沿用原号；内容回退仍加 1。`GET /api/v1/reviews/sync/{id}/source`、市场技能详情的 `githubSource`、技能版本列表及市场列表的 `publishedVersion` 均返回该字段；市场列表优先显示“第 N 次修订”。原 `version` 字符串继续作为安装与精确定位用的技术版本，不改接口含义。
+每个 Skill 另有持久化的 `syncRevision` 内容修订号。首次同步为 1；与最近同步目标内容不同则加 1；已拒绝内容显式重试时沿用原号；内容回退仍加 1。`GET /api/v1/reviews/sync/{id}/source`、市场技能详情的 `githubSource`、技能版本列表及市场列表的 `publishedVersion` 均返回该字段。同步版本另返回 `displayVersion`：上游 SKILL.md 声明了版本号时为该版本号（去掉 `v` 前缀），未声明时按内容修订号从 `0.0.1` 起编号；市场列表、技能详情与审核列表显示该字段，手工上传的版本不返回。原 `version` 字符串继续作为安装与精确定位用的技术版本，不改接口含义。
 
 `GET /api/v1/reviews/sync/{id}/source` 返回单条同步审核的仓库 ID、任务当时的 owner/name、固定 commit、Skill 路径、内容指纹、摄入状态、许可证/NOTICE 证据，以及 `baseVersionId` 和 `fileChanges`。基线为审核提交前最近的已发布版本；首次导入的基线为空，文件列表显示全部新增文件；更新仅列出新增、修改、删除的路径及旧/新 SHA-256、大小，不传文件内容。只有按现有审核规则可查看该审核项的人员能读取；普通审核 ID 返回未找到。证据状态为 `MISSING`、`PRESENT_UNCLASSIFIED` 或 `PRESENT_UNPREVIEWABLE`：`MISSING` 指没有找到许可证类文件，即使存在 NOTICE 也仍为缺失；其余状态只表示取得证据的可预览程度，不推断法律有效性。单文件证据预览受 64 KiB 限制；上游仓库根文件的 Git blob 摘要与 Skill 包文件的 SHA-256 分开标注。同步审核详情页以只读方式展示来源、许可证证据及文件变化；当前版本文件仍使用已有审核预览接口；基线文件由 `GET /api/v1/reviews/sync/{id}/base-file?path=...` 读取。该接口沿用审核查看权限，只允许读取该审核差异中的旧版文件，且单文件不得超过 1 MiB。前端仅对已有文本预览支持的文件类型开放差异按钮。
 

@@ -238,6 +238,8 @@ public class JpaGovernanceQueryRepository implements GovernanceQueryRepository {
         String skillVersion = task.getSubjectType() == ReviewSubjectType.SKILL_METADATA ? null : task.getSkillVersion() != null
                 ? task.getSkillVersion()
                 : require(bundle.versionsById(), task.getSkillVersionId(), "skill_version.not_found").getVersion();
+        SkillVersion reviewedVersion = task.getSkillVersionId() == null ? null
+                : bundle.versionsById().get(task.getSkillVersionId());
         UserAccount submittedBy = bundle.usersById().get(task.getSubmittedBy());
         UserAccount reviewedBy = task.getReviewedBy() != null ? bundle.usersById().get(task.getReviewedBy()) : null;
         return new ReviewTaskResponse(
@@ -259,7 +261,9 @@ public class JpaGovernanceQueryRepository implements GovernanceQueryRepository {
                 skill.getSlug(), task.getAvatarCandidateId(), task.isAvatarRemoval(),
                 task.getPreviousVisibility() == null ? null : task.getPreviousVisibility().name(),
                 task.getRequestedVisibility() == null ? null : task.getRequestedVisibility().name(), task.getOriginType().name()
-        );
+        ).withDisplayVersion(reviewedVersion == null || skillVersion == null ? null
+                : com.iflytek.skillhub.domain.skill.service.SkillLifecycleProjectionService.displayVersion(
+                        reviewedVersion.getParsedMetadataJson(), reviewedVersion.getGithubSyncRevision()));
     }
 
     private PromotionResponseDto toPromotionResponse(PromotionRequest request, PromotionReadBundle bundle) {

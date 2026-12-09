@@ -10789,6 +10789,7 @@ export interface components {
             summary?: string;
             /** Format: int32 */
             syncRevision?: number;
+            displayVersion?: string;
         };
         SkillSummaryResponse: {
             /** Format: int64 */
@@ -11633,6 +11634,7 @@ export interface components {
             decisionScanTaskId?: string;
             autoPublicationGrantId?: string;
             scanVerdict?: string;
+            displayVersion?: string;
         };
         BatchReviewRequest: {
             ids: number[];
@@ -13651,6 +13653,7 @@ export interface components {
             publishedAt?: string | null;
             downloadAvailable?: boolean;
             complianceSnapshot?: components["schemas"]["ComplianceSnapshotResponse"];
+            displayVersion?: string;
         };
         ApiResponseListTagResponse: {
             /** Format: int32 */
