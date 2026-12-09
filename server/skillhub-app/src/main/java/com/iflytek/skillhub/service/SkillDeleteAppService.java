@@ -143,9 +143,9 @@ public class SkillDeleteAppService {
                     principal == null ? java.util.Set.of() : principal.platformRoles());
         }
         searchIndexService.remove(skill.getId());
-        // 同步交付链的摄入行持有 published_version_id 外键；技能硬删前解除引用，
-        // 否则 skill_version 删除会因 FK 失败（github_sync_package_ingestion）。
-        githubSyncIngestions.clearPublishedVersionReferencesBySkill(skill.getId());
+        // 同步交付链的摄入行与来源路径绑定持有 skill/skill_version 外键；技能硬删前解除，
+        // 否则删除会因 FK 失败（github_sync_package_ingestion、github_source_skill_binding）。
+        githubSyncIngestions.detachSkillReferences(skill.getId());
         skillHardDeleteService.hardDeleteSkill(
                 skill,
                 namespace,

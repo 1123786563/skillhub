@@ -73,8 +73,8 @@ class SkillDeleteAppServiceTest {
         assertThat(result.skillId()).isEqualTo(11L);
         InOrder inOrder = inOrder(searchIndexService, githubSyncIngestions, skillHardDeleteService);
         inOrder.verify(searchIndexService).remove(11L);
-        // 同步摄入引用必须在技能硬删前解除，否则 skill_version 外键删除失败
-        inOrder.verify(githubSyncIngestions).clearPublishedVersionReferencesBySkill(11L);
+        // 同步交付链引用必须在技能硬删前解除，否则 skill_version 外键删除失败
+        inOrder.verify(githubSyncIngestions).detachSkillReferences(11L);
         inOrder.verify(skillHardDeleteService).hardDeleteSkill(skill, "global", "super-1", "127.0.0.1", "JUnit");
         verify(skillHardDeleteService).hardDeleteSkill(skill, "global", "super-1", "127.0.0.1", "JUnit");
     }

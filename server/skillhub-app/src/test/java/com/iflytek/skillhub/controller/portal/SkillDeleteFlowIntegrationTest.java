@@ -30,6 +30,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -69,6 +70,9 @@ class SkillDeleteFlowIntegrationTest {
     private ObjectStorageService objectStorageService;
 
     @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
     private NamespaceMemberRepository namespaceMemberRepository;
 
     @MockBean
@@ -95,6 +99,31 @@ class SkillDeleteFlowIntegrationTest {
         verify(objectStorageService).deleteObjects(argThat(keys ->
                 keys.contains(graph.file().getStorageKey())
                         && keys.contains("packages/" + graph.skill().getId() + "/" + graph.version().getId() + "/bundle.zip")));
+    }
+
+    @Test
+    void portalDeleteById_detachesSyncDeliveryReferencesBeforeHardDelete() throws Exception {
+        PersistedSkillGraph graph = createSkillGraph("owner-1");
+        UUID ingestionId = UUID.randomUUID();
+        jdbc.update("INSERT INTO github_sync_package_ingestion (id, published_skill_id, published_version_id) VALUES (?, ?, ?)",
+                ingestionId, graph.skill().getId(), graph.version().getId());
+        jdbc.update("INSERT INTO github_source_skill_binding (skill_id) VALUES (?)", graph.skill().getId());
+
+        mockMvc.perform(delete("/api/web/skills/id/" + graph.skill().getId())
+                        .with(authentication(portalAuth("owner-1", "USER")))
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deleted").value(true));
+
+        assertThat(skillRepository.findById(graph.skill().getId())).isEmpty();
+        // 摄入行保留作交付审计，引用置空；指向已删技能的来源路径绑定移除。
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM github_sync_package_ingestion
+                WHERE id = ? AND published_skill_id IS NULL AND published_version_id IS NULL
+                """, Integer.class, ingestionId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM github_source_skill_binding WHERE skill_id = ?",
+                Integer.class, graph.skill().getId())).isZero();
     }
 
     @Test

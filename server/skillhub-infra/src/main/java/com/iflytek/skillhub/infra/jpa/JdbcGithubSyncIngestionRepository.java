@@ -296,11 +296,14 @@ public class JdbcGithubSyncIngestionRepository implements GithubSyncIngestionRep
     }
 
     @Override
-    public int clearPublishedVersionReferencesBySkill(long skillId) {
-        return jdbc.update("""
+    public int detachSkillReferences(long skillId) {
+        int ingestions = jdbc.update("""
                 UPDATE github_sync_package_ingestion
-                SET published_version_id = NULL, updated_at = ?
-                WHERE published_version_id IN (SELECT id FROM skill_version WHERE skill_id = ?)
-                """, Timestamp.from(Instant.now()), skillId);
+                SET published_skill_id = NULL, published_version_id = NULL, updated_at = ?
+                WHERE published_skill_id = ?
+                   OR published_version_id IN (SELECT id FROM skill_version WHERE skill_id = ?)
+                """, Timestamp.from(Instant.now()), skillId, skillId);
+        jdbc.update("DELETE FROM github_source_skill_binding WHERE skill_id = ?", skillId);
+        return ingestions;
     }
 }
