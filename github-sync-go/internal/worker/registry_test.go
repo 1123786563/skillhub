@@ -95,7 +95,10 @@ type registryUpstreamStub struct {
 	archive   []byte
 	listPages []int
 	downloads []string
-	hits      []time.Time
+	// downloadNamespaces records the namespace query per download so tests can
+	// pin the handle-vs-canonical-name contract.
+	downloadNamespaces []string
+	hits               []time.Time
 }
 
 func (fixture *registryUpstreamStub) handler(t *testing.T) http.Handler {
@@ -112,6 +115,8 @@ func (fixture *registryUpstreamStub) handler(t *testing.T) http.Handler {
 		case request.URL.Path == "/api/v1/download":
 			slug := request.URL.Query().Get("slug")
 			fixture.downloads = append(fixture.downloads, slug)
+			fixture.downloadNamespaces = append(fixture.downloadNamespaces,
+				request.URL.Query().Get("namespace"))
 			if fixture.paywalled[slug] {
 				writer.WriteHeader(http.StatusPaymentRequired)
 				return
@@ -129,7 +134,7 @@ func registryPageBody(total int, slugs ...string) string {
 	records := make([]string, 0, len(slugs))
 	for _, slug := range slugs {
 		records = append(records, fmt.Sprintf(
-			`{"namespace":{"canonicalName":"anthropic"},"slug":%q,"name":"Skill","version":"1.2.0"}`, slug))
+			`{"namespace":{"canonicalName":"@anthropic/team","handle":"anthropic"},"slug":%q,"name":"Skill","version":"1.2.0"}`, slug))
 	}
 	return fmt.Sprintf(`{"code":0,"data":{"skills":[%s],"total":%d}}`,
 		strings.Join(records, ","), total)
@@ -138,7 +143,7 @@ func registryPageBody(total int, slugs ...string) string {
 func registryTask(baseURL string, pageFrom, pageTo, cursorPage int) *controlplane.ClaimedTask {
 	return &controlplane.ClaimedTask{
 		TaskID: "registry-task", Kind: "REGISTRY_SYNC",
-		Lease:         controlplane.LeaseProof{Generation: 1, Token: strings.Repeat("a", 64)},
+		Lease:          controlplane.LeaseProof{Generation: 1, Token: strings.Repeat("a", 64)},
 		LeaseExpiresAt: time.Now().Add(5 * time.Minute),
 		Registry: &controlplane.RegistryTaskPayload{BaseURL: baseURL, PageFrom: pageFrom,
 			PageTo: pageTo, PageSize: 50, CursorPage: cursorPage},
@@ -207,9 +212,30 @@ func TestExecuteRegistryDeliversChangedSkill(t *testing.T) {
 	if len(java.reports) != 1 || java.reports[0]["sourceVersion"] != "1.2.0" {
 		t.Fatalf("package report must carry the upstream version: %+v", java.reports)
 	}
+	// The download endpoint expects the namespace handle; the canonical name
+	// gets rejected with 400 upstream.
+	if len(upstream.downloadNamespaces) != 1 || upstream.downloadNamespaces[0] != "anthropic" {
+		t.Fatalf("download must use the namespace handle: %v", upstream.downloadNamespaces)
+	}
 	if java.completion["coverage"] != "COMPLETE" || java.completion["pathCheckpoint"] != "1" ||
 		java.completion["upstreamTotal"] != float64(7) {
 		t.Fatalf("unexpected completion: %v", java.completion)
+	}
+}
+
+func TestExecuteRegistryFallsBackToCanonicalNameWithoutHandle(t *testing.T) {
+	upstream := &registryUpstreamStub{pages: map[int]string{
+		1: `{"code":0,"data":{"skills":[{"namespace":{"canonicalName":"anthropic"},"slug":"code-review",` +
+			`"name":"Skill","version":"1.2.0"}],"total":1}}`},
+		archive: []byte("PK-x")}
+	upstreamServer := httptest.NewServer(upstream.handler(t))
+	defer upstreamServer.Close()
+	task := registryTask(upstreamServer.URL, 1, 1, 1)
+	if err := runRegistryProcess(t, (&registryJavaStub{}).handler(t), task, upstreamServer.URL, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(upstream.downloadNamespaces) != 1 || upstream.downloadNamespaces[0] != "anthropic" {
+		t.Fatalf("missing handle must fall back to the canonical name: %v", upstream.downloadNamespaces)
 	}
 }
 

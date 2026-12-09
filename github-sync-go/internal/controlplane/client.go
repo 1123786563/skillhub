@@ -139,7 +139,10 @@ type RegistryTaskPayload struct {
 // RegistrySkill mirrors one upstream catalog entry. Raw must carry the upstream
 // record's JSON verbatim; Java hashes it into the skip baseline.
 type RegistrySkill struct {
-	Namespace     string   `json:"namespace"`
+	Namespace string `json:"namespace"`
+	// Handle is the upstream namespace handle; the download endpoint expects
+	// it rather than the canonical name (which returns 400).
+	Handle        string   `json:"handle,omitempty"`
 	Slug          string   `json:"slug"`
 	Name          string   `json:"name,omitempty"`
 	Description   string   `json:"description,omitempty"`

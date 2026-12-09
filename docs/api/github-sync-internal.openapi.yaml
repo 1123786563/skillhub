@@ -1021,6 +1021,7 @@ components:
       x-implementation-status: implemented-controlled-runtime-partially-verified
       properties:
         namespace: { type: string, minLength: 1, maxLength: 256, description: 上游namespace（canonicalName）。 }
+        handle: { type: string, maxLength: 256, description: 上游namespace handle；下载端点的 namespace 参数要求 handle（传 canonicalName 会被 400 拒绝），Go 下载时优先取它，缺失回退 namespace。Java 不参与该字段的判定。 }
         slug: { type: string, minLength: 1, maxLength: 256, description: 上游技能slug，同时作为包采集的skillPath哨兵坐标。 }
         name: { type: string, maxLength: 512 }
         description: { type: string, nullable: true }

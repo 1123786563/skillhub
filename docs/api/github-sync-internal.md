@@ -338,7 +338,8 @@ claim(REGISTRY_SYNC) → renew 循环
   ├─ 每页：GET {baseUrl}/api/skills?page=&pageSize=（限速，受 SKILLHUB_GITHUB_SYNC_REGISTRY_ALLOWED_HOSTS 约束）
   │    ├─ 逐条目：POST /tasks/{id}/registry-skill-check {lease, registrySkill}
   │    │    registrySkip=true → 跳过该条
-  │    │    否则：下载 302 → COS ZIP（受 SKILLHUB_GITHUB_SYNC_REGISTRY_DOWNLOAD_ALLOWED_HOSTS 约束）
+  │    │    否则：下载 302 → COS ZIP（受 SKILLHUB_GITHUB_SYNC_REGISTRY_DOWNLOAD_ALLOWED_HOSTS 约束；
+  │    │          namespace 参数用条目的 handle，传 canonicalName 会被上游 400 拒绝）
   │    │          → POST /tasks/{id}/package-admissions（commitSha=内容SHA-256前40位，skillPath=slug）
   │    │          → POST /tasks/{id}/upload-authorizations → PUT 对象
   │    │          → POST /tasks/{id}/packages/report（sourceVersion=上游version，sourceTag 留空）

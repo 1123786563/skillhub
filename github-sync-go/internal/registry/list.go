@@ -96,6 +96,7 @@ func FetchPage(ctx context.Context, client *http.Client, baseURL string, page, p
 		}
 		skills = append(skills, controlplane.RegistrySkill{
 			Namespace:     record.Namespace.CanonicalName,
+			Handle:        record.Namespace.Handle,
 			Slug:          record.Slug,
 			Name:          record.Name,
 			Description:   record.Description,
@@ -133,6 +134,7 @@ type upstreamSkill struct {
 
 type upstreamNamespace struct {
 	CanonicalName string `json:"canonicalName"`
+	Handle        string `json:"handle"`
 }
 
 // upstreamTags keeps the upstream schema non-contractual: entries beyond

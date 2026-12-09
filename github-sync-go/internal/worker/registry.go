@@ -146,8 +146,14 @@ func processRegistrySkill(ctx context.Context, control *controlplane.Client,
 	// registry.Download leaves the caller owning the artifact file; removing
 	// the fresh private directory also removes the package.
 	defer os.RemoveAll(downloadDir)
+	// The download endpoint expects the namespace handle; canonical names get
+	// rejected with 400. Fall back to the canonical name for robustness.
+	downloadNamespace := skill.Handle
+	if downloadNamespace == "" {
+		downloadNamespace = skill.Namespace
+	}
 	throttle()
-	artifact, err := registry.Download(ctx, upstream, task.Registry.BaseURL, skill.Namespace,
+	artifact, err := registry.Download(ctx, upstream, task.Registry.BaseURL, downloadNamespace,
 		skill.Slug, limits.DownloadAllowedHosts, maxBytes, downloadDir)
 	if err != nil {
 		if ctx.Err() != nil {
