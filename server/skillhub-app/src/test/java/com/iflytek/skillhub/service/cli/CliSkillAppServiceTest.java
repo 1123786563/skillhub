@@ -301,7 +301,8 @@ class CliSkillAppServiceTest {
                 new com.iflytek.skillhub.domain.skill.SkillOwnerAccessPolicy(
                         namespaceRepository, NamespaceAccessTestSupport.manual(members)),
                 skillRepository, namespaceRepository, NamespaceAccessTestSupport.manual(members),
-                hardDelete, searchIndex);
+                hardDelete, searchIndex,
+                org.mockito.Mockito.mock(com.iflytek.skillhub.githubsync.GithubSyncIngestionRepository.class));
         var cli = new CliSkillAppService(skillSearchAppService, skillQueryService,
                 skillDownloadService, deleteService, skillPublishService);
         var controller = new com.iflytek.skillhub.controller.cli.CliSkillController(cli,

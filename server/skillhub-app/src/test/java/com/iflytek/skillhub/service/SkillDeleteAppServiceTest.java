@@ -42,6 +42,8 @@ class SkillDeleteAppServiceTest {
     @Mock
     private SearchIndexService searchIndexService;
     @Mock
+    private com.iflytek.skillhub.githubsync.GithubSyncIngestionRepository githubSyncIngestions;
+    @Mock
     private NamespaceRepository namespaceRepository;
 
     private SkillDeleteAppService service;
@@ -54,7 +56,8 @@ class SkillDeleteAppServiceTest {
                 namespaceRepository,
                 NamespaceAccessTestSupport.manual(members),
                 skillHardDeleteService,
-                searchIndexService);
+                searchIndexService,
+                githubSyncIngestions);
     }
 
     @Test
@@ -68,8 +71,10 @@ class SkillDeleteAppServiceTest {
 
         assertThat(result.deleted()).isTrue();
         assertThat(result.skillId()).isEqualTo(11L);
-        InOrder inOrder = inOrder(searchIndexService, skillHardDeleteService);
+        InOrder inOrder = inOrder(searchIndexService, githubSyncIngestions, skillHardDeleteService);
         inOrder.verify(searchIndexService).remove(11L);
+        // 同步摄入引用必须在技能硬删前解除，否则 skill_version 外键删除失败
+        inOrder.verify(githubSyncIngestions).clearPublishedVersionReferencesBySkill(11L);
         inOrder.verify(skillHardDeleteService).hardDeleteSkill(skill, "global", "super-1", "127.0.0.1", "JUnit");
         verify(skillHardDeleteService).hardDeleteSkill(skill, "global", "super-1", "127.0.0.1", "JUnit");
     }

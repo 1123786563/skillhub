@@ -104,3 +104,10 @@ CREATE TABLE IF NOT EXISTS namespace_enrollment_effective_grant (
     user_id VARCHAR(128) NOT NULL,
     namespace_role VARCHAR(32) NOT NULL CHECK (namespace_role = 'MEMBER')
 );
+
+-- 最小 github 同步摄入表：技能硬删除前解除 published_version_id 引用（SkillDeleteAppService）。
+CREATE TABLE IF NOT EXISTS github_sync_package_ingestion (
+    id UUID NOT NULL PRIMARY KEY,
+    published_version_id BIGINT,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

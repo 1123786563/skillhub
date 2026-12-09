@@ -8,6 +8,7 @@ import com.iflytek.skillhub.domain.namespace.NamespaceRepository;
 import com.iflytek.skillhub.domain.namespace.NamespaceType;
 import com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException;
 import com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException;
+import com.iflytek.skillhub.githubsync.GithubSyncIngestionRepository;
 import com.iflytek.skillhub.domain.skill.Skill;
 import com.iflytek.skillhub.domain.skill.SkillRepository;
 import com.iflytek.skillhub.domain.skill.service.SkillHardDeleteService;
@@ -33,17 +34,20 @@ public class SkillDeleteAppService {
     private final NamespaceAccessService namespaceAccess;
     private final SkillHardDeleteService skillHardDeleteService;
     private final SearchIndexService searchIndexService;
+    private final GithubSyncIngestionRepository githubSyncIngestions;
 
     public SkillDeleteAppService(SkillOwnerAccessPolicy ownerAccess, SkillRepository skillRepository,
                                  NamespaceRepository namespaceRepository, NamespaceAccessService namespaceAccess,
                                  SkillHardDeleteService skillHardDeleteService,
-                                 SearchIndexService searchIndexService) {
+                                 SearchIndexService searchIndexService,
+                                 GithubSyncIngestionRepository githubSyncIngestions) {
         this.ownerAccess = ownerAccess;
         this.skillRepository = skillRepository;
         this.namespaceRepository = namespaceRepository;
         this.namespaceAccess = namespaceAccess;
         this.skillHardDeleteService = skillHardDeleteService;
         this.searchIndexService = searchIndexService;
+        this.githubSyncIngestions = githubSyncIngestions;
     }
 
     @Transactional
@@ -139,6 +143,9 @@ public class SkillDeleteAppService {
                     principal == null ? java.util.Set.of() : principal.platformRoles());
         }
         searchIndexService.remove(skill.getId());
+        // 同步交付链的摄入行持有 published_version_id 外键；技能硬删前解除引用，
+        // 否则 skill_version 删除会因 FK 失败（github_sync_package_ingestion）。
+        githubSyncIngestions.clearPublishedVersionReferencesBySkill(skill.getId());
         skillHardDeleteService.hardDeleteSkill(
                 skill,
                 namespace,

@@ -19,6 +19,9 @@ public interface GithubSyncIngestionRepository {
 
     void markCleaned(UUID ingestionId, Instant now);
 
+    /** 解除摄入行对某技能全部版本的交付引用，使该技能可被正规硬删除流程移除。 */
+    int clearPublishedVersionReferencesBySkill(long skillId);
+
     record ClaimedIngestion(UUID id, UUID validationToken, String objectKey, long sizeBytes,
                             String sha256, String skillPath, Long sourceId, int attempt) {}
     record CleanupIngestion(UUID id, String objectKey) {}

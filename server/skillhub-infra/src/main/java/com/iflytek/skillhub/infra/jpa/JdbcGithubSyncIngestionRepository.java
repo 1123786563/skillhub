@@ -294,4 +294,13 @@ public class JdbcGithubSyncIngestionRepository implements GithubSyncIngestionRep
                   AND object_cleaned_at IS NULL
                 """, Timestamp.from(now), ingestionId);
     }
+
+    @Override
+    public int clearPublishedVersionReferencesBySkill(long skillId) {
+        return jdbc.update("""
+                UPDATE github_sync_package_ingestion
+                SET published_version_id = NULL, updated_at = ?
+                WHERE published_version_id IN (SELECT id FROM skill_version WHERE skill_id = ?)
+                """, Timestamp.from(Instant.now()), skillId);
+    }
 }
